@@ -1,6 +1,9 @@
-"""Tire set routes: adding a set (checked in as it is saved), the set page and, in later tasks,
-editing, checking in and out, archiving and restoring (design.md decisions 5, 8, 9 and 10).
+"""Tire set routes: adding a set (checked in as it is saved), the set page, editing it (with its
+current stay) and, in later tasks, checking in and out, archiving and restoring (design.md
+decisions 5, 8, 9 and 10).
 """
+
+from dataclasses import replace
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
@@ -9,9 +12,9 @@ from starlette.concurrency import run_in_threadpool
 from rollcall.accounts import store as account_store
 from rollcall.db import transaction
 from rollcall.inventory import pages, rules, store
-from rollcall.inventory.customers import archived_message
+from rollcall.inventory.customers import archived_message, posted_version
 from rollcall.inventory.pages import customer_url, set_url
-from rollcall.views.shared import Action, Message
+from rollcall.views.shared import Action, Conflict, Message
 from rollcall.views.tire_set import (
     Accessories,
     CheckInInput,
@@ -186,14 +189,17 @@ async def tire_set_page(request: Request, tire_set_id: int):
     return render(request, TEMPLATE, {"page": set_page(tire_set, customer, stays, messages)})
 
 
-def _read_page(pool, tire_set_id: int, shop_timezone: str, token: str):
+def _read_page(pool, tire_set_id: int, shop_timezone: str, token: str | None):
+    """The set, its customer, its stays and, given a session token, that browser's waiting
+    messages (taken: shown once)."""
     with pool.connection() as conn:
         tire_set = store.read_tire_set(conn, tire_set_id, shop_timezone)
         if tire_set is None:
             return None
         customer = store.read_customer(conn, tire_set.summary.customer_id, shop_timezone)
         stays = store.stays(conn, tire_set_id)
-        return tire_set, customer, stays, account_store.take_flash(conn, token)
+        waiting = account_store.take_flash(conn, token) if token else []
+        return tire_set, customer, stays, waiting
 
 
 def details(values: rules.TireSetValues) -> TireSetDetails:
@@ -261,3 +267,144 @@ def set_page(
         actions=actions,
         messages=messages,
     )
+
+
+# --- editing ------------------------------------------------------------------------------------
+
+SET_ARCHIVED = {"text": "This set is archived. Restore it first.", "kind": "error"}
+
+
+def as_typed(values: rules.TireSetValues) -> TireSetInput:
+    return TireSetInput(
+        front_size=values.front_size,
+        rear_size=values.rear_size or "",
+        brand_model=values.brand_model or "",
+        on_wheels="wheels" if values.on_wheels else "tires",
+        wheel_description=values.wheel_description or "",
+        season=values.season or "",
+        lug_nuts=values.lug_nuts,
+        center_caps=values.center_caps,
+        centering_rings=values.centering_rings,
+        tpms_sensors=values.tpms_sensors,
+        vehicle=values.vehicle or "",
+        vin=values.vin or "",
+        plate=values.plate or "",
+        notes=values.notes or "",
+    )
+
+
+def stay_as_typed(stay: rules.StayValues) -> CheckInInput:
+    return CheckInInput(stay.checked_in.isoformat(), stay.ro_number or "", stay.location or "")
+
+
+def edit_form(tire_set_id: int, values, check_in, version: int, **changes) -> TireSetForm:
+    url = set_url(tire_set_id)
+    form = {
+        "heading": "Edit tire set",
+        "action_url": url,
+        "cancel_url": url,
+        "submit_label": "Save",
+        "values": values,
+        "check_in": check_in,
+        "version": version,
+    }
+    return TireSetForm(**(form | changes))
+
+
+def _locked(conn, tire_set_id: int, token: str):
+    """The set and its customer, locked in that order (design.md decision 5), or the answer when
+    the set can't be edited: 404, or back to the set with the archived message."""
+    customer_id = store.customer_of_set(conn, tire_set_id)
+    if customer_id is None:
+        raise HTTPException(404)
+    customer = store.lock_customer(conn, customer_id)
+    tire_set = store.lock_tire_set(conn, tire_set_id)
+    refusal = None
+    if tire_set.archived:
+        refusal = SET_ARCHIVED
+    elif customer.archived:
+        refusal = archived_message(customer.name)
+    if refusal:
+        account_store.set_flash(conn, token, [refusal])
+        return RedirectResponse(set_url(tire_set_id), status_code=303)
+    return customer, tire_set
+
+
+async def _edit_page(request: Request, tire_set_id: int, form: TireSetForm, messages=()):
+    """The set page showing the form, as the set is now (its header and title)."""
+    shop_timezone = request.app.state.settings.shop_timezone.key
+    found = await run_in_threadpool(
+        _read_page, request.app.state.pool, tire_set_id, shop_timezone, None
+    )
+    if found is None:
+        raise HTTPException(404)
+    tire_set, customer, stays, _ = found
+    page = set_page(tire_set, customer, stays, ())
+    return replace(page, actions=(), messages=messages, form=form)
+
+
+@router.get("/sets/{tire_set_id:int}/edit")
+async def edit_set(request: Request, tire_set_id: int):
+    found = await run_in_threadpool(_open_edit, request, tire_set_id)
+    if isinstance(found, Response):
+        return found
+    tire_set = found
+    check_in = stay_as_typed(tire_set.open_stay.values) if tire_set.open_stay else None
+    form = edit_form(tire_set.id, as_typed(tire_set.values), check_in, tire_set.version)
+    return render(request, TEMPLATE, {"page": await _edit_page(request, tire_set_id, form)})
+
+
+def _open_edit(request: Request, tire_set_id: int):
+    with transaction(request.app.state.pool) as conn:
+        found = _locked(conn, tire_set_id, request.state.staff.session_token)
+        return found if isinstance(found, Response) else found[1]
+
+
+@router.post("/sets/{tire_set_id:int}")
+async def save_set(request: Request, tire_set_id: int):
+    form = await read_form(request, max_bytes=FORM_BYTES, max_fields=FORM_FIELDS)
+    version = posted_version(form)
+    typed = typed_set(form)
+    typed_stay = typed_check_in(form) if "checked_in" in form else None
+    result = await run_in_threadpool(_save_edit, request, tire_set_id, typed, typed_stay, version)
+    if isinstance(result, Response):
+        return result
+    kind, page_form = result
+    if kind == "errors":
+        count = len(page_form.errors)
+        summary = Message(values_need_fixing(count, "the set can be saved"), "error")
+        page = await _edit_page(request, tire_set_id, page_form, (summary,))
+        return render(request, TEMPLATE, {"page": page}, 422)
+    page = await _edit_page(request, tire_set_id, page_form)
+    return render(request, TEMPLATE, {"page": page}, 409)
+
+
+def _save_edit(request: Request, tire_set_id: int, typed, typed_stay, version: int):
+    """Save; or return the form with its mistakes, or with the set as someone else saved it
+    since the form was opened (a check-out counts: it changes the version too)."""
+    staff = request.state.staff
+    shop_timezone = request.app.state.settings.shop_timezone.key
+    with transaction(request.app.state.pool) as conn:
+        found = _locked(conn, tire_set_id, staff.session_token)
+        if isinstance(found, Response):
+            return found
+        _, tire_set = found
+        if tire_set.version != version:
+            conflict = Conflict(
+                tire_set.changed_by, tire_set.changed_at, f"{set_url(tire_set_id)}/edit"
+            )
+            check_in = typed_stay if tire_set.open_stay else None
+            form = edit_form(tire_set_id, typed, check_in, tire_set.version, conflict=conflict)
+            return "conflict", form
+        values, errors = rules.check_tire_set(typed)
+        stay = None
+        if tire_set.open_stay is not None and typed_stay is not None:
+            today = store.shop_today(conn, shop_timezone)
+            stay, stay_errors = rules.check_stay(
+                typed_stay, today, earliest=tire_set.last_checked_out_on
+            )
+            errors |= stay_errors
+        if errors:
+            return "errors", edit_form(tire_set_id, typed, typed_stay, version, errors=errors)
+        store.update_tire_set(conn, tire_set, values, stay, by=staff.account_id)
+    return RedirectResponse(set_url(tire_set_id), status_code=303)

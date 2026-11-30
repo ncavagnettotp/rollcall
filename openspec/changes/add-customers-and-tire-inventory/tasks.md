@@ -115,14 +115,15 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
     too long, and one from exactly 6 months ago is not. After the setting changes to 8, it isn't.
   - **Unknown ids:** give 404.
   - Verify: the tests fail. Then implement GET `/sets/{id}` and verify it passes.
-- [ ] 3.3 Write `tests/test_set_edit.py`:
+- [x] 3.3 Write `tests/test_set_edit.py`:
   - **Saving:**
     - an edit saves and adds one `set_changed` row per field, with from and to
     - while in the shop, the form shows the open stay's date, RO and location, and changing them
       updates that stay with its own rows
     - the check-in date rules apply
   - **Stale versions:** a stale version gives 409 with the conflict card.
-  - **Checked out while editing:** a check-out between opening and saving gives 409.
+  - **Checked out while editing:** a check-out between opening and saving gives 409 (imitated in
+    the database here; 4.1 checks the real check-out raises the version).
   - **Two threads** editing with the same version: one saves. Run 20 rounds.
   - **Archived sets:** are refused.
   - Update `mockups/tire_set_samples.edit` and `save_conflict` to show the current stay (design 9).
@@ -133,7 +134,8 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
 
 - [ ] 4.1 Write `tests/test_check_out.py`:
   - **Checking out:**
-    - it closes the open stay with today's date and adds `checked_out`
+    - it closes the open stay with today's date, adds `checked_out` and raises the set's version,
+      so an edit form opened before it is refused (the 3.3 scenario, with the real check-out)
     - it returns to `back` (the set page, the customer view, or a search with its query, filter
       and page) with "Checked out <set name>."
     - a foreign or absolute `back` leads to the set page

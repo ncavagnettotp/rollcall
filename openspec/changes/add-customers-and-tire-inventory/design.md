@@ -167,7 +167,9 @@ row**, with `SELECT … FOR UPDATE`, so two writes on the same customer never de
   is re-read as the other transaction left it, but a join is re-checked against the joined row
   found before the wait. Joining `staff_accounts` on `changed_by` then dropped the customer when
   someone else had just saved it, and the save answered 404. Names are looked up with a
-  subquery in the select list instead.
+  subquery in the select list instead, with every column qualified: `staff_accounts` has a
+  `changed_by` of its own, which an unqualified name inside the subquery silently reads (found
+  at task 3.3, where it showed "changed by None").
 - **The stay index** is the last line of defence: a unique violation on it is turned into the
   "Already checked in" refusal too.
 - **No lock for duplicates.** Two people adding the same customer at the same moment both

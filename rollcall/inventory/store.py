@@ -286,7 +286,7 @@ def lock_customer(conn: psycopg.Connection, customer_id: int) -> LockedCustomer 
     row = conn.execute(
         "SELECT c.id, c.first_name, c.last_name, c.phones, c.email, c.notes,"
         " c.archived_at IS NOT NULL, c.version,"
-        " (SELECT name FROM staff_accounts WHERE id = c.changed_by), c.changed_at"
+        " (SELECT a.name FROM staff_accounts a WHERE a.id = c.changed_by), c.changed_at"
         " FROM customers c WHERE c.id = %s FOR UPDATE",
         (customer_id,),
     ).fetchone()
@@ -432,3 +432,137 @@ def stays(conn: psycopg.Connection, tire_set_id: int) -> list[StayRow]:
         (tire_set_id,),
     ).fetchall()
     return [StayRow(*row) for row in rows]
+
+
+# --- changing a tire set ------------------------------------------------------------------------
+
+
+def customer_of_set(conn: psycopg.Connection, tire_set_id: int) -> int | None:
+    """The set's customer (a set never moves), so the customer can be locked first."""
+    if not 0 < tire_set_id <= LARGEST_ID:
+        return None
+    row = conn.execute("SELECT customer_id FROM tire_sets WHERE id = %s", (tire_set_id,)).fetchone()
+    return row[0] if row else None
+
+
+@dataclass(frozen=True)
+class OpenStay:
+    id: int
+    values: StayValues
+
+
+@dataclass(frozen=True)
+class LockedTireSet:
+    """A set locked until the transaction ends, as it is now."""
+
+    id: int
+    customer_id: int
+    name_parts: tuple[str, str | None, str | None]  # front size, rear size, brand and model
+    values: TireSetValues
+    archived: bool
+    version: int
+    changed_by: str  # their name
+    changed_at: datetime
+    open_stay: OpenStay | None  # the stay in the shop now
+    last_checked_out_on: date | None  # when its last finished stay ended
+
+
+SET_VALUE_COLUMNS = (
+    "front_size, rear_size, brand_model, on_wheels, wheel_description, season, lug_nuts,"
+    " center_caps, centering_rings, tpms_sensors, vehicle, vin, plate, notes"
+)
+SET_FIELDS = SET_VALUE_COLUMNS.replace(" ", "").split(",")
+STAY_FIELDS = {"checked_in": "checked_in_on", "ro_number": "ro_number", "location": "location"}
+
+
+def lock_tire_set(conn: psycopg.Connection, tire_set_id: int) -> LockedTireSet:
+    """Lock the set's row, after its customer's (design.md decision 5). Reads only tire_sets in
+    the locking query; the rest is read after the lock is held."""
+    row = conn.execute(
+        f"SELECT {SET_VALUE_COLUMNS}, customer_id, archived_at IS NOT NULL, version,"
+        # Qualified: staff_accounts has a changed_by column of its own.
+        " (SELECT a.name FROM staff_accounts a WHERE a.id = t.changed_by), changed_at"
+        " FROM tire_sets t WHERE id = %s FOR UPDATE",
+        (tire_set_id,),
+    ).fetchone()
+    values = TireSetValues(*row[:14])
+    customer_id, archived, version, changed_by, changed_at = row[14:]
+    open_row = conn.execute(
+        "SELECT id, checked_in_on, ro_number, location FROM stays"
+        " WHERE tire_set_id = %s AND checked_out_on IS NULL",
+        (tire_set_id,),
+    ).fetchone()
+    open_stay = OpenStay(open_row[0], StayValues(*open_row[1:])) if open_row else None
+    last_out = conn.execute(
+        "SELECT max(checked_out_on) FROM stays WHERE tire_set_id = %s", (tire_set_id,)
+    ).fetchone()[0]
+    return LockedTireSet(
+        tire_set_id,
+        customer_id,
+        (values.front_size, values.rear_size, values.brand_model),
+        values,
+        archived,
+        version,
+        changed_by,
+        changed_at,
+        open_stay,
+        last_out,
+    )
+
+
+def _json(value):
+    """A value as history keeps it: dates as yyyy-mm-dd."""
+    return value.isoformat() if isinstance(value, date) else value
+
+
+def update_tire_set(
+    conn: psycopg.Connection,
+    tire_set: LockedTireSet,
+    values: TireSetValues,
+    stay: StayValues | None,
+    *,
+    by: int,
+) -> list[str]:
+    """Save a locked set's new values and, while it is in the shop, its current stay's; one
+    history row per changed field (before and after). Returns the changed fields. Nothing
+    changed: nothing saved, version kept."""
+    changes = [
+        (field, getattr(tire_set.values, field), getattr(values, field))
+        for field in SET_FIELDS
+        if getattr(values, field) != getattr(tire_set.values, field)
+    ]
+    if stay is not None and tire_set.open_stay is not None:
+        changes += [
+            (column, getattr(tire_set.open_stay.values, field), getattr(stay, field))
+            for field, column in STAY_FIELDS.items()
+            if getattr(stay, field) != getattr(tire_set.open_stay.values, field)
+        ]
+    if not changes:
+        return []
+    conn.execute(
+        "UPDATE tire_sets SET"
+        + "".join(f" {field} = %s," for field in SET_FIELDS)
+        + " size_digits = %s, version = version + 1, changed_at = now(), changed_by = %s"
+        " WHERE id = %s",
+        (
+            *(getattr(values, field) for field in SET_FIELDS),
+            rules.size_digits(values.front_size, values.rear_size),
+            by,
+            tire_set.id,
+        ),
+    )
+    if stay is not None and tire_set.open_stay is not None:
+        conn.execute(
+            "UPDATE stays SET checked_in_on = %s, ro_number = %s, location = %s WHERE id = %s",
+            (stay.checked_in, stay.ro_number, stay.location, tire_set.open_stay.id),
+        )
+    for field, before, after in changes:
+        record_history(
+            conn,
+            by=by,
+            customer_id=tire_set.customer_id,
+            tire_set_id=tire_set.id,
+            action="set_changed",
+            detail={"field": field, "from": _json(before), "to": _json(after)},
+        )
+    return [field for field, _, _ in changes]

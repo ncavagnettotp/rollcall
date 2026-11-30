@@ -244,12 +244,15 @@ def _edit_page(form: TireSetForm, messages=()) -> TireSetPage:
 
 
 def _edit_form(**changes) -> TireSetForm:
+    # The set is in the shop, so its current stay can be corrected too (add-customers-and-tire-
+    # inventory design.md decision 9): the same Check in card as the new set form.
+    current = CheckInInput(CURRENT_STAY.checked_in.isoformat(), "48213", "Rack B3")
     edit_values = {
         "heading": "Edit tire set",
         "cancel_url": state("checked-in"),
         "submit_label": "Save",
         "values": ALENZA_INPUT,
-        "check_in": None,
+        "check_in": current,
     }
     return _form(**(edit_values | changes))
 
