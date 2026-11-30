@@ -292,3 +292,114 @@ def test_pills_always_carry_a_word(env, source):
 
     html = render_component(env, source, s=Status.IN_SHOP)
     assert re.sub(r"<[^>]+>", "", html).strip()
+
+
+# --- forms carry their record's version and hidden fields (add-customers-and-tire-inventory
+# --- design 8) and the segmented choice can show an error -------------------------------------
+
+HIDDEN = '{% from "components/field.html" import hidden_fields %}{{ hidden_fields(form) }}'
+
+
+@dataclass(frozen=True)
+class FormState:
+    version: int | None
+    hidden: tuple[tuple[str, str], ...] = ()
+
+
+def test_hidden_fields_carry_the_version_and_the_extra_fields(env):
+    html = render_component(env, HIDDEN, form=FormState(4, (("duplicates_seen", "1"),)))
+    assert html == (
+        '<input type="hidden" name="version" value="4">'
+        '<input type="hidden" name="duplicates_seen" value="1">'
+    )
+
+
+def test_hidden_fields_are_empty_for_a_new_record_and_escape_their_values(env):
+    assert render_component(env, HIDDEN, form=FormState(None)) == ""
+    html = render_component(env, HIDDEN, form=FormState(None, (("back", '"><b>'),)))
+    assert "<b>" not in html
+    assert 'value="&#34;&gt;&lt;b&gt;"' in html
+
+
+SEGMENTED = (
+    '{% from "components/choice.html" import segmented %}'
+    '{{ segmented("on_wheels", "Stored", "", [("wheels", "On wheels"), ("tires", "Tires only")],'
+    " error=error) }}"
+)
+
+
+def test_a_segmented_choice_shows_its_error_like_a_field(env):
+    html = render_component(env, SEGMENTED, error="Choose On wheels or Tires only.")
+    assert '<fieldset class="rc-seg rc-invalid" aria-describedby="e-on_wheels">' in html
+    assert html.count('aria-invalid="true"') == 2  # each radio button
+    assert (
+        '<small id="e-on_wheels" class="rc-error">Choose On wheels or Tires only.</small>' in html
+    )
+
+
+def test_a_segmented_choice_without_an_error_is_unchanged(env):
+    html = render_component(env, SEGMENTED, error=None)
+    assert '<fieldset class="rc-seg">' in html
+    assert "aria-invalid" not in html
+    assert "<small" not in html
+
+
+def page_html(env, template: str, page) -> str:
+    from starlette.requests import Request
+
+    request = Request({"type": "http", "path": "/x", "query_string": b"", "headers": []})
+    return env.get_template(template).render(
+        request=request, nav_items=[], signed_in=None, page=page
+    )
+
+
+def form_html(html: str) -> str:
+    """The page's main form (the one posting the record), from <form to </form>."""
+    start = html.index('<form method="post" action="/the-form"')
+    return html[start : html.index("</form>", start)]
+
+
+def test_the_customer_form_posts_its_version_and_hidden_fields(env):
+    from dataclasses import replace
+
+    from rollcall.mockups import customer_samples
+
+    page = customer_samples.edit()["page"]
+    form = replace(page.form, action_url="/the-form", version=7, hidden=(("duplicates_seen", "1"),))
+    html = form_html(page_html(env, "pages/customer.html", replace(page, form=form)))
+    assert '<input type="hidden" name="version" value="7">' in html
+    assert '<input type="hidden" name="duplicates_seen" value="1">' in html
+
+
+def test_the_tire_set_form_posts_its_version_and_hidden_fields(env):
+    from dataclasses import replace
+
+    from rollcall.mockups import tire_set_samples
+
+    page = tire_set_samples.edit()["page"]
+    form = replace(page.form, action_url="/the-form", version=3, hidden=(("back", "/sets/9"),))
+    html = form_html(page_html(env, "pages/tire_set.html", replace(page, form=form)))
+    assert '<input type="hidden" name="version" value="3">' in html
+    assert '<input type="hidden" name="back" value="/sets/9">' in html
+
+
+def test_the_tire_set_form_shows_the_stored_error_beside_the_choice(env):
+    from dataclasses import replace
+
+    from rollcall.mockups import tire_set_samples
+
+    page = tire_set_samples.new_set()["page"]
+    form = replace(page.form, errors={"on_wheels": "Choose On wheels or Tires only."})
+    html = page_html(env, "pages/tire_set.html", replace(page, form=form))
+    assert (
+        '<small id="e-on_wheels" class="rc-error">Choose On wheels or Tires only.</small>' in html
+    )
+
+
+def test_the_gallery_forms_carry_no_version(env):
+    from rollcall.mockups import customer_samples, tire_set_samples
+
+    customer = page_html(env, "pages/customer.html", customer_samples.edit()["page"])
+    tire_set = page_html(env, "pages/tire_set.html", tire_set_samples.edit()["page"])
+    assert 'name="version"' not in customer
+    assert 'name="version"' not in tire_set

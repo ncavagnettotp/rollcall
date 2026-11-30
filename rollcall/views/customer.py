@@ -80,6 +80,8 @@ class CustomerForm:
     errors: Mapping[str, str] = field(default_factory=dict)  # field name -> message
     conflict: Conflict | None = None
     duplicates: tuple[PossibleDuplicate, ...] = ()
+    version: int | None = None  # the customer's, as the form was opened; None for a new one
+    hidden: tuple[tuple[str, str], ...] = ()  # more hidden (name, value) pairs the form posts
 
 
 @dataclass(frozen=True)

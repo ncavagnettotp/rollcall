@@ -7,7 +7,7 @@
 {% from "components/button.html" import action_button %}
 {% from "components/card.html" import card_head %}
 {% from "components/choice.html" import segmented, unknown_yes_no, answer %}
-{% from "components/field.html" import field %}
+{% from "components/field.html" import field, hidden_fields %}
 {% from "components/history.html" import stay %}
 {% from "components/icon.html" import icon %}
 {% from "components/message.html" import message %}
@@ -48,6 +48,7 @@
 {% endif %}
 <div class="rc-form-layout{% if form.invoice %} rc-has-invoice{% endif %}">
   <form method="post" action="{{ form.action_url }}" class="rc-form">
+    {{ hidden_fields(form) }}
     {% if form.heading != page.title %}<h2 class="rc-form-heading">{{ form.heading }}</h2>{% endif %}
     <div class="rc-columns">
       <div>
@@ -91,7 +92,7 @@
           </div>
           {{ field("brand_model", "Brand and model", v.brand_model, error=e.get("brand_model")) }}
           {{ segmented("season", "Season", v.season, [("summer", "Summer"), ("winter", "Winter"), ("all_season", "All-season")]) }}
-          {{ segmented("on_wheels", "Stored", v.on_wheels, [("wheels", "On wheels"), ("tires", "Tires only")]) }}
+          {{ segmented("on_wheels", "Stored", v.on_wheels, [("wheels", "On wheels"), ("tires", "Tires only")], error=e.get("on_wheels")) }}
           {{ field("wheel_description", "Wheel description", v.wheel_description, error=e.get("wheel_description")) }}
         </fieldset>
       </div>

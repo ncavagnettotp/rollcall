@@ -15,3 +15,11 @@
   {%- endif %}
 </label>
 {%- endmacro %}
+
+
+{#- What a form posts besides its fields (views: CustomerForm, TireSetForm): the record's version
+    as the form was opened, if it has one, and any further hidden (name, value) pairs. -#}
+{% macro hidden_fields(form) -%}
+{% if form.version is not none %}<input type="hidden" name="version" value="{{ form.version }}">{% endif %}
+{%- for name, value in form.hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{%- endmacro %}

@@ -5,7 +5,7 @@
 {% extends "base.html" %}
 {% from "components/button.html" import action_button %}
 {% from "components/card.html" import card_head %}
-{% from "components/field.html" import field %}
+{% from "components/field.html" import field, hidden_fields %}
 {% from "components/history.html" import change %}
 {% from "components/icon.html" import icon %}
 {% from "components/message.html" import message %}
@@ -62,6 +62,7 @@
 </div>
 {% endif %}
 <form method="post" action="{{ form.action_url }}" class="rc-form">
+  {{ hidden_fields(form) }}
   {% if form.heading != page.title %}<h2 class="rc-form-heading">{{ form.heading }}</h2>{% endif %}
   <div class="rc-columns">
     <fieldset class="rc-card">

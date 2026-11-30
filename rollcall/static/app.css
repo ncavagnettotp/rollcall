@@ -827,6 +827,15 @@ a.rc-button,
   outline: 3px solid var(--rc-accent);
   outline-offset: 1px;
 }
+/* A choice that needs fixing: red ring, and its message below, as under a field. */
+.rc-seg.rc-invalid > div {
+  box-shadow: inset 0 0 0 2px var(--rc-red);
+}
+.rc-seg .rc-error {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--rc-red);
+}
 .rc-option {
   display: flex;
   gap: 0.5rem;

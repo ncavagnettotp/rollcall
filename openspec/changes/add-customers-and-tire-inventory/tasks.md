@@ -31,13 +31,15 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
 
 ## 2. Customers
 
-- [ ] 2.1 Template and view changes (design 8):
-  - `CustomerForm` and `TireSetForm` gain `version` and `hidden`, rendered as hidden inputs
+- [x] 2.1 Template and view changes (design 8):
+  - `CustomerForm` and `TireSetForm` gain `version` and `hidden`, rendered as hidden inputs (the
+    `hidden_fields` component)
   - `segmented` gains `error`
-  - add `make_customer`, `make_set`, `stay_rows` and `history_rows` to `tests/conftest.py`
+  - The fixtures moved to 2.2, since they insert through `store`, which 2.2 writes.
   - Verify: new tests in `tests/test_components.py` show the hidden inputs and the choice error,
     and `tests/test_mockups.py` passes unchanged.
-- [ ] 2.2 Write `tests/test_customer_new.py`:
+- [ ] 2.2 Add `make_customer`, `make_set`, `stay_rows` and `history_rows` to `tests/conftest.py`
+  (inserting through `store`). Write `tests/test_customer_new.py`:
   - **The form:** `/customers/new` shows the empty form, and Search's New customer leads to it.
   - **Saving:**
     - a valid save leads to the customer view with "Customer added. Add their first tire set."
@@ -193,7 +195,8 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
     restore it
   - archive and restore the customer
   - Run the page check script against `/search` (empty, a query, each filter), a customer view,
-    the new-customer form with errors, a set page, its edit form and its check-in step, at 360
+    the new-customer form with errors, the new-set form with errors (the Stored choice's error), a
+    set page, its edit form and its check-in step, at 360
     and 1280 px, light and dark.
   - Verify: everything behaves as in the specs, with 0 console errors, no sideways scroll and
     clean `docker compose logs app`.

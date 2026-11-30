@@ -1,14 +1,18 @@
 {% from "components/pill.html" import pill %}
 
-{#- Radio buttons drawn as one segmented control; the chosen one raised, in indigo. -#}
-{% macro segmented(name, legend, current, options) -%}
-<fieldset class="rc-seg">
+{#- Radio buttons drawn as one segmented control; the chosen one raised, in indigo. An error
+    marks the control and shows below it, as a field's does. -#}
+{% macro segmented(name, legend, current, options, error=None) -%}
+<fieldset class="rc-seg{% if error %} rc-invalid{% endif %}"{% if error %} aria-describedby="e-{{ name }}"{% endif %}>
   <legend>{{ legend }}</legend>
   <div>
     {% for value, label in options -%}
-    <label><input type="radio" name="{{ name }}" value="{{ value }}"{% if value == current %} checked{% endif %}><span>{{ label }}</span></label>
+    <label><input type="radio" name="{{ name }}" value="{{ value }}"{% if value == current %} checked{% endif %}{% if error %} aria-invalid="true"{% endif %}><span>{{ label }}</span></label>
     {%- endfor %}
   </div>
+  {%- if error %}
+  <small id="e-{{ name }}" class="rc-error">{{ error }}</small>
+  {%- endif %}
 </fieldset>
 {%- endmacro %}
 

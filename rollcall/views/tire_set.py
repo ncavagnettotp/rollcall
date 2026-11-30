@@ -181,6 +181,8 @@ class TireSetForm:
     invoice: Invoice | None = None
     new_customer: CustomerInput | None = None  # from a PDF: the customer as the PDF names them
     customer_matches: tuple[CustomerMatch, ...] = ()
+    version: int | None = None  # the set's, as the form was opened; None for a new set
+    hidden: tuple[tuple[str, str], ...] = ()  # more hidden (name, value) pairs the form posts
 
 
 @dataclass(frozen=True)
