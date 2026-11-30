@@ -3,51 +3,18 @@ spec: Admin settings for admins only, At least one admin always remains; add-acc
 decisions 6, 10 and 11).
 
 Each test starts Rollcall on its own empty database (fresh_install), so the list holds exactly
-the accounts the test makes.
+the accounts the test makes: usually the `shop` fixture's (conftest.py).
 """
 
 import html
 import re
-from datetime import UTC, datetime
 
-import pytest
-from fastapi.testclient import TestClient
-
-from rollcall.accounts import sessions, store
-from rollcall.db import transaction
-from tests.conftest import ORIGIN, TEST_PASSWORD, _hash_of
+from tests.conftest import add_account, browser_for
 
 ONLY_ADMIN = (
     "The only admin, so it can't be made staff or turned off. Make another account an admin first."
 )
 YOURSELF = "Your own account: another admin can make it staff or turn it off."
-
-
-def add(browser, name, username, *, admin=False, active=True, temporary=False, last=None) -> int:
-    """Add an account straight to the database and return its id."""
-    with transaction(browser.app.state.pool) as conn:
-        account_id = store.insert_account(
-            conn,
-            name=name,
-            username=username,
-            password_hash=_hash_of(TEST_PASSWORD),
-            is_admin=admin,
-            must_change_password=temporary,
-            changed_by=None,
-        )
-        conn.execute(
-            "UPDATE staff_accounts SET active = %s, last_signed_in_at = %s WHERE id = %s",
-            (active, last, account_id),
-        )
-    return account_id
-
-
-def browser_for(app_browser, account_id) -> TestClient:
-    """A new browser on the same app, signed in as the account."""
-    browser = TestClient(app_browser.app, headers=ORIGIN)
-    with transaction(app_browser.app.state.pool) as conn:
-        browser.cookies.set(sessions.COOKIE, store.start_session(conn, account_id))
-    return browser
 
 
 def rows(page_html: str) -> dict[str, str]:
@@ -70,34 +37,6 @@ def posts(row_html: str) -> list[tuple[str, str]]:
         r'value="(\d+)">',
         row_html,
     )
-
-
-@pytest.fixture
-def shop(fresh_install):
-    """Marcus (admin, looking at the page), Inês (admin), Dana, Jordan (temporary password),
-    Kofi, and Kelsey (turned off)."""
-    ids = {
-        "Marcus": add(
-            fresh_install,
-            "Marcus Oyelaran",
-            "marcus.o",
-            admin=True,
-            last=datetime(2026, 11, 18, 20, 2, tzinfo=UTC),
-        ),
-        "Kofi": add(fresh_install, "Kofi Mensah", "kofi"),
-        "Dana": add(
-            fresh_install, "Dana Whitfield", "dana", last=datetime(2026, 11, 18, 19, 55, tzinfo=UTC)
-        ),
-        "Ines": add(fresh_install, "Inês Carvalho", "ines", admin=True),
-        "Jordan": add(fresh_install, "Jordan Pike", "jpike", temporary=True),
-        "Kelsey": add(fresh_install, "Kelsey Pike", "kpike", active=False),
-    }
-    return ids
-
-
-@pytest.fixture
-def marcus(fresh_install, shop):
-    return browser_for(fresh_install, shop["Marcus"])
 
 
 # --- who may open it --------------------------------------------------------------------------
@@ -166,7 +105,7 @@ def test_active_accounts_are_listed_admins_first_then_by_name(marcus):
 
 
 def test_without_turned_off_accounts_there_is_no_turned_off_list(fresh_install):
-    only = add(fresh_install, "Marcus Oyelaran", "marcus.o", admin=True)
+    only = add_account(fresh_install, "Marcus Oyelaran", "marcus.o", admin=True)
     page = browser_for(fresh_install, only).get("/admin").text
     assert "Turned off <span" not in page
 
@@ -197,8 +136,8 @@ def test_your_own_row_has_no_buttons_and_says_why(marcus):
 
 
 def test_the_only_admin_is_told_why_instead(fresh_install):
-    only = add(fresh_install, "Marcus Oyelaran", "marcus.o", admin=True)
-    add(fresh_install, "Dana Whitfield", "dana")
+    only = add_account(fresh_install, "Marcus Oyelaran", "marcus.o", admin=True)
+    add_account(fresh_install, "Dana Whitfield", "dana")
     mine = rows(browser_for(fresh_install, only).get("/admin").text)["Marcus Oyelaran"]
     assert "<form" not in mine
     assert ONLY_ADMIN in html.unescape(mine)

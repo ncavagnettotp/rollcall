@@ -31,7 +31,7 @@ from rollcall.views.sign_in import (
     SignInForm,
     SignInPage,
 )
-from rollcall.web import read_form, render, safe_return
+from rollcall.web import read_form, render, safe_return, values_need_fixing
 
 router = APIRouter()
 
@@ -61,12 +61,6 @@ REASONS = {
 }
 THROTTLE_TRIES = 10
 THROTTLE_WINDOW = timedelta(minutes=15)
-HOW_MANY = {
-    1: "One value needs",
-    2: "Two values need",
-    3: "Three values need",
-    4: "Four values need",
-}
 
 
 def _show(request: Request, page: SignInPage, status_code: int = 200):
@@ -279,7 +273,7 @@ async def set_up(request: Request):
         if problem
     } | passwords.password_problems(password, form.get("password_again", ""))
     if errors:
-        summary = Message(f"{HOW_MANY[len(errors)]} fixing before Rollcall can be set up.", "error")
+        summary = Message(values_need_fixing(len(errors), "Rollcall can be set up"), "error")
         setup = SetupForm(SETUP_URL, SetupInput(name, username), errors)
         return _show(request, SignInPage(SETUP_TITLE, (summary,), setup=setup), 422)
 

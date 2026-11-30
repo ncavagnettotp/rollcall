@@ -234,7 +234,16 @@ Every write is one `db.transaction()`. The locks:
   made staff a moment ago, the action is refused, and the middleware signs them out on the next
   request.
 - **New account:** the unique index on `username` decides. A unique violation becomes the
-  "already taken" error on the form.
+  "already taken" error on the form. The form also checks before saving, so a blank name and a
+  taken username are shown together. The suggestion is the username plus the new person's last
+  initial (with no name typed, the owner's), as in the mockup's `dana.w`, or else the username
+  plus the first free number.
+- **Locking order:** an account action locks the acting admin's row and the account's row in
+  one `SELECT … ORDER BY id FOR UPDATE`, so two admins acting on each other's accounts wait in
+  turn instead of deadlocking.
+- **Refused resets** (only possible from a hand-made request, since those rows have no button):
+  your own account gives "Your own password can't be reset here."; a turned-off one gives
+  "<name>'s account is turned off. Turn it on first." Neither makes a password.
 - **The "in too long" setting:** `SELECT … FOR UPDATE` on row 1 and a version compare. A
   mismatch re-renders with `SettingsForm.conflict`.
 - **Choosing a new password:** the form carries the account `version`. A mismatch means it

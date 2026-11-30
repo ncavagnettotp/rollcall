@@ -5,17 +5,23 @@ Every route here is on `router`, whose require_admin dependency refuses anyone e
 an action added later can't be left open by forgetting it. Admin status is read afresh on every
 request by the access check, so an admin made staff a moment ago is refused at once.
 
-Each account button posts the account's version as shown, so an action on a row someone else
-changed meanwhile can be refused (the actions come in later tasks).
+Each account button posts the account's version as shown. An action locks the acting admin's
+row and the account's row (in id order), checks the acting admin is still an active admin and
+that the version still matches, and only then changes anything. Its result is a one-time message
+kept on the admin's own session (store.set_flash) and shown by the next GET /admin: that is how a
+temporary password reaches only that admin, once, and never an address, cookie or log.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from psycopg.errors import UniqueViolation
 from starlette.concurrency import run_in_threadpool
 
-from rollcall.accounts import store
-from rollcall.views.admin import AccountForm, AdminPage, SettingsForm, StaffAccount
-from rollcall.views.shared import Action
-from rollcall.web import NavItem, render
+from rollcall.accounts import passwords, store
+from rollcall.db import transaction
+from rollcall.views.admin import AccountForm, AccountInput, AdminPage, SettingsForm, StaffAccount
+from rollcall.views.shared import Action, Message
+from rollcall.web import NavItem, format_shop_time, read_form, render, values_need_fixing
 
 ADMIN_URL = "/admin"
 NAV_ITEM = NavItem("Admin settings", ADMIN_URL, admins_only=True)
@@ -42,19 +48,194 @@ router = APIRouter(prefix=ADMIN_URL, dependencies=[Depends(require_admin)])
 
 @router.get("")
 async def admin_page(request: Request):
-    accounts, settings = await run_in_threadpool(_read, request.app.state.pool)
+    form = AccountForm(ACCOUNTS_URL, ADMIN_URL) if "new" in request.query_params else None
+    return await _show(request, account_form=form)
+
+
+async def _show(
+    request: Request,
+    *,
+    account_form: AccountForm | None = None,
+    messages: tuple[Message, ...] = (),
+    status_code: int = 200,
+):
+    """The page as it is now, with this admin's waiting messages (shown once) first."""
+    staff = request.state.staff
+    accounts, settings, waiting = await run_in_threadpool(
+        _read, request.app.state.pool, staff.session_token
+    )
     page = build_page(
-        request.state.staff.account_id,
+        staff.account_id,
         accounts,
         settings,
-        new_account="new" in request.query_params,
+        account_form=account_form,
+        messages=tuple(Message(m["text"], m["kind"]) for m in waiting) + messages,
     )
-    return render(request, TEMPLATE, {"page": page})
+    return render(request, TEMPLATE, {"page": page}, status_code)
 
 
-def _read(pool) -> tuple[list[store.AccountRow], store.ShopSettings]:
+def _read(pool, token: str) -> tuple[list[store.AccountRow], store.ShopSettings, list[dict]]:
     with pool.connection() as conn:
-        return store.list_accounts(conn), store.shop_settings(conn)
+        return store.list_accounts(conn), store.shop_settings(conn), store.take_flash(conn, token)
+
+
+def _back_to_admin() -> RedirectResponse:
+    return RedirectResponse(ADMIN_URL, status_code=303)
+
+
+def _message(text: str, kind: str = "success") -> dict:
+    return {"text": text, "kind": kind}
+
+
+def _still_admin(locked: dict[int, store.LockedAccount], account_id: int) -> None:
+    """Refuse an admin turned off or made staff a moment before their own action."""
+    me = locked.get(account_id)
+    if me is None or not (me.active and me.is_admin):
+        raise HTTPException(403)
+
+
+async def _posted_version(request: Request) -> int:
+    form = await read_form(request)
+    try:
+        return int(form.get("version", ""))
+    except ValueError:
+        raise HTTPException(400) from None
+
+
+def changed_meanwhile(account: store.LockedAccount, shop_timezone) -> str:
+    who = account.changed_by or "another admin"
+    when = format_shop_time(account.changed_at, shop_timezone)
+    return (
+        f"{account.name}'s account was changed by {who} at {when} while you were looking. Check "
+        "it and try again."
+    )
+
+
+# --- making an account ------------------------------------------------------------------------
+
+
+def taken_message(conn, username: str, typed_name: str) -> str:
+    """Says who has the username and suggests a free one: the username with the new person's
+    last initial (or, with no name typed, the owner's), else with a number."""
+    owner = store.name_with_username(conn, username) or "someone else"
+    initial = ""
+    for name in (typed_name, owner):
+        words = name.split()
+        if len(words) > 1 and words[-1][0].lower().isascii() and words[-1][0].isalpha():
+            initial = words[-1][0].lower()
+            break
+    candidates = ([f"{username}.{initial}"] if initial else []) + [
+        f"{username}{number}" for number in range(2, 100)
+    ]
+    candidates = [c for c in candidates if passwords.username_problem(c) is None]
+    taken = store.usernames_taken(conn, candidates)
+    free = next((c for c in candidates if c not in taken), None)
+    suggestion = f"Try {free} or a different name." if free else "Try a different name."
+    return f"{username} is already taken ({owner}). {suggestion}"
+
+
+@router.post("/accounts")
+async def make_account(request: Request):
+    form = await read_form(request)
+    name, typed_username = form.get("name", ""), form.get("username", "")
+    values = AccountInput(name, typed_username, form.get("is_admin") == "yes")
+    username = passwords.normalize_username(typed_username)
+    pool = request.app.state.pool
+    me = request.state.staff
+
+    errors = {}
+    if problem := passwords.name_problem(name):
+        errors["name"] = problem
+    if problem := passwords.username_problem(typed_username):
+        errors["username"] = problem
+    else:
+        errors |= await run_in_threadpool(_username_free, pool, username, name)
+
+    password = passwords.make_temporary_password()
+    if not errors:
+        password_hash = await run_in_threadpool(passwords.hash_password, password)
+        errors = await run_in_threadpool(
+            _make, pool, me, name.strip(), username, values.is_admin, password_hash, password
+        )
+    if errors:
+        summary = Message(values_need_fixing(len(errors), "the account can be made"), "error")
+        account_form = AccountForm(ACCOUNTS_URL, ADMIN_URL, values, errors)
+        return await _show(request, account_form=account_form, messages=(summary,), status_code=422)
+    return _back_to_admin()
+
+
+def _username_free(pool, username: str, name: str) -> dict[str, str]:
+    with pool.connection() as conn:
+        if store.name_with_username(conn, username) is None:
+            return {}
+        return {"username": taken_message(conn, username, name)}
+
+
+def _make(pool, me, name, username, is_admin, password_hash, password) -> dict[str, str]:
+    """Make the account and leave its temporary password for this admin; or, when someone took
+    the username a moment ago, the form's error."""
+    try:
+        with transaction(pool) as conn:
+            _still_admin(store.lock_accounts(conn, [me.account_id]), me.account_id)
+            store.create_account(
+                conn,
+                name=name,
+                username=username,
+                password_hash=password_hash,
+                is_admin=is_admin,
+                by_account_id=me.account_id,
+            )
+            made = _message(
+                f"Account made for {name}. Temporary password: {password}. Give it to them in "
+                "person; they choose their own when they first sign in. It is not shown again."
+            )
+            store.set_flash(conn, me.session_token, [made])
+    except UniqueViolation:
+        return _username_free(pool, username, name)
+    return {}
+
+
+# --- resetting a password ---------------------------------------------------------------------
+
+
+@router.post("/accounts/{account_id}/reset-password")
+async def reset_password(request: Request, account_id: int):
+    version = await _posted_version(request)
+    password = passwords.make_temporary_password()
+    password_hash = await run_in_threadpool(passwords.hash_password, password)
+    await run_in_threadpool(
+        _reset,
+        request.app.state.pool,
+        request.state.staff,
+        account_id,
+        version,
+        password_hash,
+        password,
+        request.app.state.settings.shop_timezone,
+    )
+    return _back_to_admin()
+
+
+def _reset(pool, me, account_id, version, password_hash, password, shop_timezone) -> None:
+    with transaction(pool) as conn:
+        locked = store.lock_accounts(conn, [me.account_id, account_id])
+        _still_admin(locked, me.account_id)
+        account = locked.get(account_id)
+        if account is None:
+            raise HTTPException(404)
+        if account.id == me.account_id:
+            result = _message("Your own password can't be reset here.", "error")
+        elif not account.active:
+            result = _message(f"{account.name}'s account is turned off. Turn it on first.", "error")
+        elif account.version != version:
+            result = _message(changed_meanwhile(account, shop_timezone), "error")
+        else:
+            store.reset_password(conn, account.id, password_hash, me.account_id)
+            result = _message(
+                f"New temporary password for {account.name}: {password}. Their old password no "
+                "longer works; they choose a new one when they sign in. It is not shown again."
+            )
+        store.set_flash(conn, me.session_token, [result])
 
 
 # --- building the page ------------------------------------------------------------------------
@@ -101,10 +282,11 @@ def build_page(
     accounts: list[store.AccountRow],
     settings: store.ShopSettings,
     *,
-    new_account: bool = False,
+    account_form: AccountForm | None = None,
+    messages: tuple[Message, ...] = (),
 ) -> AdminPage:
     """The page for the admin with id your_id: active accounts admins first then by name, and
-    turned-off accounts by name."""
+    turned-off accounts by name. With the new account form open, there is no button to open it."""
     active = sorted(
         (a for a in accounts if a.active), key=lambda a: (not a.is_admin, a.name.casefold(), a.id)
     )
@@ -117,6 +299,7 @@ def build_page(
         tuple(_staff_account(a, your_id, only_admin) for a in active),
         tuple(_staff_account(a, your_id, only_admin) for a in turned_off),
         SettingsForm(SETTINGS_URL, str(settings.too_long_months)),
-        () if new_account else (Action("New staff account", NEW_ACCOUNT_URL),),
-        AccountForm(ACCOUNTS_URL, ADMIN_URL) if new_account else None,
+        () if account_form else (Action("New staff account", NEW_ACCOUNT_URL),),
+        account_form,
+        messages,
     )

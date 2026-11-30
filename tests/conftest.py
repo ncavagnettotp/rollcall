@@ -9,12 +9,15 @@ import os
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import cache
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 from psycopg import sql
 
+from rollcall.accounts import sessions, store
 from rollcall.db import transaction
 
 ADMIN_URL = os.environ.get(
@@ -200,3 +203,63 @@ def signed_in_client(client, new_browser):
         return browser
 
     return sign_in
+
+
+# --- a small shop on its own database, for Admin settings -------------------------------------
+
+
+def add_account(
+    browser, name, username, *, admin=False, active=True, temporary=False, last=None
+) -> int:
+    """Add an account straight to the database and return its id."""
+    with transaction(browser.app.state.pool) as conn:
+        account_id = store.insert_account(
+            conn,
+            name=name,
+            username=username,
+            password_hash=_hash_of(TEST_PASSWORD),
+            is_admin=admin,
+            must_change_password=temporary,
+            changed_by=None,
+        )
+        conn.execute(
+            "UPDATE staff_accounts SET active = %s, last_signed_in_at = %s WHERE id = %s",
+            (active, last, account_id),
+        )
+    return account_id
+
+
+def browser_for(app_browser, account_id) -> TestClient:
+    """A new browser on the same app, signed in as the account."""
+    browser = TestClient(app_browser.app, headers=ORIGIN)
+    with transaction(app_browser.app.state.pool) as conn:
+        browser.cookies.set(sessions.COOKIE, store.start_session(conn, account_id))
+    return browser
+
+
+@pytest.fixture
+def shop(fresh_install):
+    """Marcus (admin, looking at the page), Inês (admin), Dana, Jordan (temporary password),
+    Kofi, and Kelsey (turned off)."""
+    ids = {
+        "Marcus": add_account(
+            fresh_install,
+            "Marcus Oyelaran",
+            "marcus.o",
+            admin=True,
+            last=datetime(2026, 11, 18, 20, 2, tzinfo=UTC),
+        ),
+        "Kofi": add_account(fresh_install, "Kofi Mensah", "kofi"),
+        "Dana": add_account(
+            fresh_install, "Dana Whitfield", "dana", last=datetime(2026, 11, 18, 19, 55, tzinfo=UTC)
+        ),
+        "Ines": add_account(fresh_install, "Inês Carvalho", "ines", admin=True),
+        "Jordan": add_account(fresh_install, "Jordan Pike", "jpike", temporary=True),
+        "Kelsey": add_account(fresh_install, "Kelsey Pike", "kpike", active=False),
+    }
+    return ids
+
+
+@pytest.fixture
+def marcus(fresh_install, shop):
+    return browser_for(fresh_install, shop["Marcus"])

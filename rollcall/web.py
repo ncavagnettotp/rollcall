@@ -144,6 +144,16 @@ def make_templates(shop_timezone: ZoneInfo, nav_items: list[NavItem]) -> Jinja2T
     return templates
 
 
+NUMBER_WORDS = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five"}
+
+
+def values_need_fixing(count: int, before: str) -> str:
+    """The summary above a form with mistakes: "Two values need fixing before <before>."."""
+    number = NUMBER_WORDS.get(count, str(count))
+    noun = "value needs" if count == 1 else "values need"
+    return f"{number} {noun} fixing before {before}."
+
+
 def render(request: Request, template: str, context: dict | None = None, status_code: int = 200):
     """Render a page (or fragment) with the app's templates. The frame shows the signed-in staff
     member (accounts.sessions puts them on request.state) unless the page passes its own."""

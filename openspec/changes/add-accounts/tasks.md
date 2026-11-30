@@ -147,7 +147,7 @@ is green (ruff check, ruff format check, pytest).
   - **The new account form:** `?new` shows it.
   - Verify: the tests fail. Then implement GET `/admin` in `rollcall/accounts/admin.py`, building
     `AdminPage` from the database, and verify they pass.
-- [ ] 6.2 Write `tests/test_admin_accounts.py` for creating and resetting:
+- [x] 6.2 Write `tests/test_admin_accounts.py` for creating and resetting:
   - **Creating an account:**
     - it shows "Account made for … Temporary password: …" once (gone on reload)
     - the shown password signs in and leads to `/password`

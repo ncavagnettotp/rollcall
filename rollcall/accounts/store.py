@@ -215,6 +215,115 @@ def shop_settings(conn: psycopg.Connection) -> ShopSettings:
     )
 
 
+def name_with_username(conn: psycopg.Connection, username: str) -> str | None:
+    """The name on the account with this (lowercase) username, if there is one."""
+    row = conn.execute(
+        "SELECT name FROM staff_accounts WHERE username = %s", (username,)
+    ).fetchone()
+    return row[0] if row else None
+
+
+def usernames_taken(conn: psycopg.Connection, usernames: list[str]) -> set[str]:
+    rows = conn.execute(
+        "SELECT username FROM staff_accounts WHERE username = ANY(%s)", (usernames,)
+    ).fetchall()
+    return {row[0] for row in rows}
+
+
+def create_account(
+    conn: psycopg.Connection,
+    *,
+    name: str,
+    username: str,
+    password_hash: str,
+    is_admin: bool,
+    by_account_id: int,
+) -> int:
+    """An admin makes an account with a temporary password; recorded in history. Raises
+    psycopg.errors.UniqueViolation when the username was taken a moment ago."""
+    account_id = insert_account(
+        conn,
+        name=name,
+        username=username,
+        password_hash=password_hash,
+        is_admin=is_admin,
+        must_change_password=True,
+        changed_by=by_account_id,
+    )
+    record_history(
+        conn,
+        by_account_id=by_account_id,
+        action="account_created",
+        account_id=account_id,
+        detail={"as": "admin" if is_admin else "staff"},
+    )
+    return account_id
+
+
+@dataclass(frozen=True)
+class LockedAccount:
+    """An account row locked for an admin action, with who last changed it and when."""
+
+    id: int
+    name: str
+    is_admin: bool
+    active: bool
+    version: int
+    changed_by: str | None  # their name
+    changed_at: datetime
+
+
+def lock_accounts(conn: psycopg.Connection, account_ids: list[int]) -> dict[int, LockedAccount]:
+    """Lock these account rows until the transaction ends, always in id order, so two admin
+    actions on the same pair of accounts wait for each other instead of deadlocking."""
+    rows = conn.execute(
+        "SELECT a.id, a.name, a.is_admin, a.active, a.version, c.name, a.changed_at"
+        " FROM staff_accounts a LEFT JOIN staff_accounts c ON c.id = a.changed_by"
+        " WHERE a.id = ANY(%s) ORDER BY a.id FOR UPDATE OF a",
+        (sorted(set(account_ids)),),
+    ).fetchall()
+    return {row[0]: LockedAccount(*row) for row in rows}
+
+
+def reset_password(
+    conn: psycopg.Connection, account_id: int, password_hash: str, by_account_id: int
+) -> None:
+    """Give the account a new temporary password: the old one stops working, its sessions end
+    with the reason shown at their next page, and it is recorded in history."""
+    conn.execute(
+        "UPDATE staff_accounts SET password_hash = %s, must_change_password = true,"
+        " version = version + 1, changed_at = now(), changed_by = %s WHERE id = %s",
+        (password_hash, by_account_id, account_id),
+    )
+    conn.execute(
+        "UPDATE sessions SET ended_reason = 'password-reset' WHERE account_id = %s",
+        (account_id,),
+    )
+    record_history(
+        conn, by_account_id=by_account_id, action="password_reset", account_id=account_id
+    )
+
+
+def set_flash(conn: psycopg.Connection, token: str, messages: list[dict]) -> None:
+    """Messages for this browser's next page only, such as a temporary password."""
+    conn.execute(
+        "UPDATE sessions SET flash = %s WHERE token_hash = %s",
+        (Jsonb(messages), token_hash(token)),
+    )
+
+
+def take_flash(conn: psycopg.Connection, token: str) -> list[dict]:
+    """This browser's waiting messages, removed as they are read, so they are shown once."""
+    row = conn.execute(
+        "UPDATE sessions s SET flash = NULL"
+        " FROM (SELECT token_hash, flash FROM sessions"
+        "       WHERE token_hash = %s AND flash IS NOT NULL FOR UPDATE) waiting"
+        " WHERE s.token_hash = waiting.token_hash RETURNING waiting.flash",
+        (token_hash(token),),
+    ).fetchone()
+    return row[0] if row else []
+
+
 def start_session(conn: psycopg.Connection, account_id: int) -> str:
     """Start a session for the account and return the token for the browser's cookie."""
     token = new_token()
