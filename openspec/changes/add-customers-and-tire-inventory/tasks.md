@@ -94,7 +94,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
 
 ## 3. Tire sets
 
-- [ ] 3.1 Write `tests/test_set_new.py`:
+- [x] 3.1 Write `tests/test_set_new.py`:
   - **The form:** "Add tire set" opens the form with today's date and "Save and check in".
   - **Saving:**
     - a valid save makes a set with one open stay and leads to the set page with "Checked in.

@@ -19,7 +19,7 @@ from rollcall.accounts import admin, sign_in
 from rollcall.accounts.sessions import RequireStaff
 from rollcall.config import ConfigError, Settings, load_settings
 from rollcall.db import create_pool
-from rollcall.inventory import customers
+from rollcall.inventory import customers, tire_sets
 from rollcall.migrate import apply_migrations
 from rollcall.mockups import routes as mockup_routes
 from rollcall.pages import start, theme
@@ -83,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sign_in.router)
     app.include_router(admin.router)
     app.include_router(customers.router)
+    app.include_router(tire_sets.router)
     app.include_router(start.router)
     app.include_router(theme.router)
     if settings.mockups:
