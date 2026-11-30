@@ -336,3 +336,51 @@ def update_customer(
             detail={"field": field, "from": before, "to": after},
         )
     return changed
+
+
+def lock_sets_in_shop(conn: psycopg.Connection, customer_id: int) -> int:
+    """Lock all the customer's sets (after the customer: design.md decision 5) and count those
+    in the shop."""
+    conn.execute(
+        "SELECT id FROM tire_sets WHERE customer_id = %s ORDER BY id FOR UPDATE", (customer_id,)
+    )
+    return conn.execute(
+        "SELECT count(*) FROM stays o JOIN tire_sets s ON s.id = o.tire_set_id"
+        " WHERE s.customer_id = %s AND o.checked_out_on IS NULL",
+        (customer_id,),
+    ).fetchone()[0]
+
+
+def set_customer_archived(
+    conn: psycopg.Connection, customer: LockedCustomer, archived: bool, *, by: int
+) -> None:
+    """Archive or restore a locked customer, with its history row."""
+    conn.execute(
+        "UPDATE customers SET archived_at = CASE WHEN %s THEN now() END, version = version + 1,"
+        " changed_at = now(), changed_by = %s WHERE id = %s",
+        (archived, by, customer.id),
+    )
+    action = "customer_archived" if archived else "customer_restored"
+    record_history(conn, by=by, customer_id=customer.id, action=action)
+
+
+@dataclass(frozen=True)
+class LastChange:
+    by: str  # the staff member's name
+    at: datetime
+
+
+def last_change(
+    conn: psycopg.Connection, customer_id: int, action: str, tire_set_id: int | None = None
+) -> LastChange | None:
+    """Who last did this to the customer (or one of their sets) and when: for the "Already …
+    by <name> at <time>." messages."""
+    row = conn.execute(
+        "SELECT a.name, h.at FROM inventory_history h"
+        " JOIN staff_accounts a ON a.id = h.by_account_id"
+        " WHERE h.customer_id = %s AND h.action = %s"
+        " AND h.tire_set_id IS NOT DISTINCT FROM %s"
+        " ORDER BY h.at DESC, h.id DESC LIMIT 1",
+        (customer_id, action, tire_set_id),
+    ).fetchone()
+    return LastChange(*row) if row else None

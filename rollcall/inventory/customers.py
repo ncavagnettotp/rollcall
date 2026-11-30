@@ -1,5 +1,5 @@
 """Customer routes: the new customer form (with the "Already a customer?" step), the customer
-view and, in later tasks, editing, archiving and restoring (design.md decisions 8 and 10).
+view, editing, archiving and restoring (design.md decisions 5, 8 and 10).
 """
 
 from fastapi import APIRouter, HTTPException, Request
@@ -19,7 +19,7 @@ from rollcall.views.customer import (
 )
 from rollcall.views.shared import Action, Conflict, Message
 from rollcall.views.tire_set import Status
-from rollcall.web import read_form, render, values_need_fixing
+from rollcall.web import format_shop_time, read_form, render, values_need_fixing
 
 CUSTOMERS_URL = "/customers"
 NEW_CUSTOMER_URL = f"{CUSTOMERS_URL}/new"
@@ -302,3 +302,59 @@ def _save_edit(pool, customer_id: int, values: rules.CustomerValues, version: in
         else:
             store.update_customer(conn, customer, values, by=staff.account_id)
     return RedirectResponse(customer_url(customer_id), status_code=303)
+
+
+# --- archiving and restoring --------------------------------------------------------------------
+
+
+def error(text: str) -> dict:
+    return {"text": text, "kind": "error"}
+
+
+@router.post("/{customer_id:int}/archive")
+async def archive_customer(request: Request, customer_id: int):
+    return await _archive_or_restore(request, customer_id, archive=True)
+
+
+@router.post("/{customer_id:int}/restore")
+async def restore_customer(request: Request, customer_id: int):
+    return await _archive_or_restore(request, customer_id, archive=False)
+
+
+async def _archive_or_restore(request: Request, customer_id: int, *, archive: bool):
+    await read_form(request)  # an empty form; refuses an oversized body
+    settings = request.app.state.settings
+    await run_in_threadpool(
+        _change_archived,
+        request.app.state.pool,
+        customer_id,
+        archive,
+        request.state.staff,
+        settings.shop_timezone,
+    )
+    return RedirectResponse(customer_url(customer_id), status_code=303)
+
+
+def _change_archived(pool, customer_id: int, archive: bool, staff, shop_timezone) -> None:
+    """Archive (only with no set in the shop) or restore the customer, or leave a message saying
+    why not: already done (by whom and when), or a set still in the shop."""
+    with transaction(pool) as conn:
+        customer = store.lock_customer(conn, customer_id)
+        if customer is None:
+            raise HTTPException(404)
+        refusal = None
+        if customer.archived == archive:
+            action = "customer_archived" if archive else "customer_restored"
+            last = store.last_change(conn, customer.id, action)
+            if last is None:  # never done through Rollcall
+                refusal = f"{customer.name} is {'already' if archive else 'not'} archived."
+            else:
+                done = "archived" if archive else "restored"
+                when = format_shop_time(last.at, shop_timezone)
+                refusal = f"Already {done} by {last.by} at {when}."
+        elif archive and store.lock_sets_in_shop(conn, customer.id):
+            refusal = f"Check out every tire set before archiving {customer.name}."
+        if refusal:
+            account_store.set_flash(conn, staff.session_token, [error(refusal)])
+        else:
+            store.set_customer_archived(conn, customer, archive, by=staff.account_id)

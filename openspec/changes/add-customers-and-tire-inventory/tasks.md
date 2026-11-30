@@ -79,14 +79,15 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
   - **Two threads** editing with the same version: one saves, the other gets 409. Run 20 rounds.
   - **Archived customers:** the edit address and POST are refused with the archived message.
   - Verify: the tests fail. Then implement and verify they pass.
-- [ ] 2.5 Write `tests/test_customer_archive.py`:
+- [x] 2.5 Write `tests/test_customer_archive.py`:
   - **Archiving:**
-    - archiving with every set out hides the customer from search, removes the set buttons and
-      Add tire set, and adds `customer_archived`
+    - archiving with every set out removes the set buttons and Add tire set, and adds
+      `customer_archived` (hidden from search: checked in 5.2 with the Archived filter)
     - with a set in the shop, there is no button, and the POST is refused with the "Check out every
       tire set" message
   - **Restoring:** brings back each set as it was, including sets archived on their own.
-  - **Pressing twice:** gives "Already archived by <name> at <time>." and one row.
+  - **Pressing twice:** gives "Already archived by <name> at <time>." and one row; two staff
+    archiving at the same moment, 20 rounds, give one archive and one "Already".
   - The race between archiving a customer and checking in one of their sets needs check-in, so it
     is in 4.3.
   - Verify: the tests fail. Then implement archive and restore, and verify they pass.
@@ -181,7 +182,8 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
   - **Each filter:** lists what design 7 says, and keeps the query.
   - **Order:** In shop and Too long are longest in first. Too long has its note with the
     current setting's months.
-  - **Archived:** shows archived customers and archived sets with its note.
+  - **Archived:** shows archived customers and archived sets with its note; an archived customer
+    is found by no other filter.
   - **The archived link:** shows only when the search finds nothing but archived records.
   - **Paging:** 45 customers give pages 1–20, 21–40 and 41–45 with the right counts and links.
   - **New customer** on Search opens `/customers/new`.
