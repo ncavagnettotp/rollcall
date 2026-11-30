@@ -12,6 +12,7 @@ kept on the admin's own session (store.set_flash) and shown by the next GET /adm
 temporary password reaches only that admin, once, and never an address, cookie or log.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -24,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from rollcall.accounts import passwords, store
 from rollcall.db import transaction
 from rollcall.views.admin import AccountForm, AccountInput, AdminPage, SettingsForm, StaffAccount
-from rollcall.views.shared import Action, Message
+from rollcall.views.shared import Action, Conflict, Message
 from rollcall.web import NavItem, format_shop_time, read_form, render, values_need_fixing
 
 ADMIN_URL = "/admin"
@@ -60,6 +61,7 @@ async def _show(
     request: Request,
     *,
     account_form: AccountForm | None = None,
+    settings_form: SettingsForm | None = None,
     messages: tuple[Message, ...] = (),
     status_code: int = 200,
 ):
@@ -73,6 +75,7 @@ async def _show(
         accounts,
         settings,
         account_form=account_form,
+        settings_form=settings_form,
         messages=tuple(Message(m["text"], m["kind"]) for m in waiting) + messages,
     )
     return render(request, TEMPLATE, {"page": page}, status_code)
@@ -98,12 +101,16 @@ def _still_admin(locked: dict[int, store.LockedAccount], account_id: int) -> Non
         raise HTTPException(403)
 
 
-async def _posted_version(request: Request) -> int:
-    form = await read_form(request)
+def _version(form: dict[str, str]) -> int:
+    """The version a form was shown with. Not a number: the form wasn't made by Rollcall."""
     try:
         return int(form.get("version", ""))
     except ValueError:
         raise HTTPException(400) from None
+
+
+async def _posted_version(request: Request) -> int:
+    return _version(await read_form(request))
 
 
 def changed_meanwhile(account: store.LockedAccount, shop_timezone) -> str:
@@ -330,6 +337,62 @@ for _path, _change in ACTIONS.items():
     _add_action_route(_path, _change)
 
 
+# --- the "in too long" setting ---------------------------------------------------------------
+
+WHOLE_MONTHS = "Enter whole months, from 1 to 36."
+MONTHS_RANGE = range(1, 37)
+
+
+def whole_months(typed: str) -> int | None:
+    """The months typed, if they are a whole number from 1 to 36."""
+    typed = typed.strip()
+    if not re.fullmatch(r"[0-9]{1,3}", typed) or int(typed) not in MONTHS_RANGE:
+        return None
+    return int(typed)
+
+
+@router.post("/settings")
+async def save_settings(request: Request):
+    """Saves the setting if it is still at the version the form was shown with. Otherwise the
+    page shows who saved meanwhile, keeps the value typed, and carries the new version, so saving
+    again replaces theirs."""
+    form = await read_form(request)
+    version = _version(form)
+    typed = form.get("too_long_months", "")
+    months = whole_months(typed)
+    if months is None:
+        settings_form = SettingsForm(
+            SETTINGS_URL, typed, {"too_long_months": WHOLE_MONTHS}, version=version
+        )
+        not_saved = Message("The setting was not saved.", "error")
+        return await _show(
+            request, settings_form=settings_form, messages=(not_saved,), status_code=422
+        )
+
+    newer = await run_in_threadpool(
+        _save_setting, request.app.state.pool, request.state.staff, months, version
+    )
+    if newer is not None:
+        conflict = Conflict(newer.changed_by or "another admin", newer.changed_at, ADMIN_URL)
+        settings_form = SettingsForm(
+            SETTINGS_URL, typed.strip(), conflict=conflict, version=newer.version
+        )
+        return await _show(request, settings_form=settings_form, status_code=409)
+    return _back_to_admin()
+
+
+def _save_setting(pool, me, months: int, version: int) -> store.LockedSettings | None:
+    """Save, or return the newer setting someone else saved since the form was shown."""
+    with transaction(pool) as conn:
+        _still_admin(store.lock_accounts(conn, [me.account_id]), me.account_id)
+        current = store.lock_settings(conn)
+        if current.version != version:
+            return current
+        if months != current.too_long_months:
+            store.change_too_long_months(conn, current.too_long_months, months, me.account_id)
+        return None
+
+
 # --- building the page ------------------------------------------------------------------------
 
 
@@ -375,10 +438,12 @@ def build_page(
     settings: store.ShopSettings,
     *,
     account_form: AccountForm | None = None,
+    settings_form: SettingsForm | None = None,
     messages: tuple[Message, ...] = (),
 ) -> AdminPage:
     """The page for the admin with id your_id: active accounts admins first then by name, and
-    turned-off accounts by name. With the new account form open, there is no button to open it."""
+    turned-off accounts by name. With the new account form open, there is no button to open it.
+    settings_form: the setting as typed, after a mistake or a conflict; else the stored one."""
     active = sorted(
         (a for a in accounts if a.active), key=lambda a: (not a.is_admin, a.name.casefold(), a.id)
     )
@@ -390,7 +455,8 @@ def build_page(
         TITLE,
         tuple(_staff_account(a, your_id, only_admin) for a in active),
         tuple(_staff_account(a, your_id, only_admin) for a in turned_off),
-        SettingsForm(SETTINGS_URL, str(settings.too_long_months)),
+        settings_form
+        or SettingsForm(SETTINGS_URL, str(settings.too_long_months), version=settings.version),
         () if account_form else (Action("New staff account", NEW_ACCOUNT_URL),),
         account_form,
         messages,

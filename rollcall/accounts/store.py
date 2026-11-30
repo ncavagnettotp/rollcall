@@ -355,6 +355,40 @@ def take_flash(conn: psycopg.Connection, token: str) -> list[dict]:
     return row[0] if row else []
 
 
+@dataclass(frozen=True)
+class LockedSettings:
+    too_long_months: int
+    version: int
+    changed_by: str | None  # their name; None before anyone changed it
+    changed_at: datetime
+
+
+def lock_settings(conn: psycopg.Connection) -> LockedSettings:
+    """The shop's settings row, locked until the transaction ends."""
+    return LockedSettings(
+        *conn.execute(
+            "SELECT s.too_long_months, s.version, c.name, s.changed_at FROM shop_settings s"
+            " LEFT JOIN staff_accounts c ON c.id = s.changed_by WHERE s.id = 1 FOR UPDATE OF s"
+        ).fetchone()
+    )
+
+
+def change_too_long_months(
+    conn: psycopg.Connection, before: int, after: int, by_account_id: int
+) -> None:
+    conn.execute(
+        "UPDATE shop_settings SET too_long_months = %s, version = version + 1,"
+        " changed_at = now(), changed_by = %s WHERE id = 1",
+        (after, by_account_id),
+    )
+    record_history(
+        conn,
+        by_account_id=by_account_id,
+        action="setting_changed",
+        detail={"setting": "too_long_months", "from": before, "to": after},
+    )
+
+
 def start_session(conn: psycopg.Connection, account_id: int) -> str:
     """Start a session for the account and return the token for the browser's cookie."""
     token = new_token()

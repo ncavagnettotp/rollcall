@@ -51,6 +51,7 @@ class SettingsForm:
     too_long_months: str  # as typed
     errors: Mapping[str, str] = field(default_factory=dict)
     conflict: Conflict | None = None
+    version: int | None = None  # of the setting when the form was shown; None in the gallery
 
 
 @dataclass(frozen=True)

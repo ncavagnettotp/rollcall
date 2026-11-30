@@ -188,7 +188,7 @@ is green (ruff check, ruff format check, pytest).
   - **Acting after losing admin:** an admin turned off or made staff a moment before their own
     action is refused.
   - Verify: the tests fail. Then implement and verify they pass.
-- [ ] 6.4 Write `tests/test_admin_settings.py` for the "in too long" setting:
+- [x] 6.4 Write `tests/test_admin_settings.py` for the "in too long" setting:
   - saving 8 stores 8 and shows it
   - 6.5, 0, 37 and a blank re-render with "Enter whole months, from 1 to 36." and status 422,
     changing nothing

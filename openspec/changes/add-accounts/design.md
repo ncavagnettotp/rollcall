@@ -257,6 +257,11 @@ Every write is one `db.transaction()`. The locks:
   change, as in the approved mockups.
 - **The "in too long" setting:** `SELECT … FOR UPDATE` on row 1 and a version compare. A
   mismatch re-renders with `SettingsForm.conflict`.
+  The form carries the setting's `version` as a hidden field. The conflict page answers 409,
+  keeps the value typed and carries the newer version, so pressing Save again replaces theirs,
+  as the card says; "load their version" is a link to `/admin`. A mistake answers 422 with "The
+  setting was not saved." above the form, as in the mockup. Saving the value already stored
+  changes nothing and adds no history row.
 - **Choosing a new password:** the form carries the account `version`. A mismatch means it
   was changed in another browser, so this session is ended (scenario "same account in two
   browsers"). The row is locked with `FOR UPDATE`, and it is also refused if

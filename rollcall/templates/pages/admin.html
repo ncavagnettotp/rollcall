@@ -69,6 +69,7 @@
     </div>
     {% endif %}
     <form method="post" action="{{ s.action_url }}" class="rc-card">
+      {% if s.version is not none %}<input type="hidden" name="version" value="{{ s.version }}">{% endif %}
       {{ card_head("clock", "In too long", "amber") }}
       {{ field("too_long_months", "Months in the shop", s.too_long_months, type="number", required=True, hint="A set in the shop longer than this is \"in too long\" on the dashboard and in search. The invoices say 6 months.", error=s.errors.get("too_long_months")) }}
       <button type="submit" class="rc-button rc-secondary rc-inline">{{ icon("check") }}Save</button>
