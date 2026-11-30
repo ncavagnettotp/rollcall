@@ -18,7 +18,7 @@ is green (ruff check, ruff format check, pytest).
   - two usernames differing only in case are refused
   - `UPDATE`, `DELETE` and `TRUNCATE` on `admin_history` raise errors and leave the row
   - Verify: the tests fail. Then write the migration and verify they pass.
-- [ ] 1.3 Write `tests/test_passwords.py`:
+- [x] 1.3 Write `tests/test_passwords.py`:
   - hash then verify succeeds, and a wrong password fails
   - the hash is not the password and differs for two hashes of the same password
   - the dummy-hash verify for unknown usernames exists
