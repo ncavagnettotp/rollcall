@@ -167,7 +167,7 @@ is green (ruff check, ruff format check, pytest).
   - **Two threads resetting the same account with the same version:** one password is made, and
     the other gets the stale message.
   - Verify: the tests fail. Then implement the routes and `store.py` parts, and verify they pass.
-- [ ] 6.3 Write `tests/test_admin_roles.py` for make admin, make staff, turn off and turn on:
+- [x] 6.3 Write `tests/test_admin_roles.py` for make admin, make staff, turn off and turn on:
   - **Each action:**
     - it changes the row and adds one history row
     - turn off sets `ended_reason='turned-off'` on that account's sessions

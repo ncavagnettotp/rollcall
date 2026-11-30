@@ -304,6 +304,37 @@ def reset_password(
     )
 
 
+def change_account(
+    conn: psycopg.Connection,
+    account_id: int,
+    action: str,
+    by_account_id: int,
+    *,
+    is_admin: bool | None = None,
+    active: bool | None = None,
+) -> None:
+    """Make an account admin or staff, or turn it off or on, and record it in history. Turning
+    off ends its sessions; each browser is told why at its next page."""
+    conn.execute(
+        "UPDATE staff_accounts SET is_admin = coalesce(%s, is_admin),"
+        " active = coalesce(%s, active), version = version + 1, changed_at = now(),"
+        " changed_by = %s WHERE id = %s",
+        (is_admin, active, by_account_id, account_id),
+    )
+    if active is False:
+        conn.execute(
+            "UPDATE sessions SET ended_reason = 'turned-off' WHERE account_id = %s",
+            (account_id,),
+        )
+    record_history(conn, by_account_id=by_account_id, action=action, account_id=account_id)
+
+
+def active_admin_count(conn: psycopg.Connection) -> int:
+    return conn.execute("SELECT count(*) FROM staff_accounts WHERE is_admin AND active").fetchone()[
+        0
+    ]
+
+
 def set_flash(conn: psycopg.Connection, token: str, messages: list[dict]) -> None:
     """Messages for this browser's next page only, such as a temporary password."""
     conn.execute(

@@ -12,6 +12,10 @@ kept on the admin's own session (store.set_flash) and shown by the next GET /adm
 temporary password reaches only that admin, once, and never an address, cookie or log.
 """
 
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from psycopg.errors import UniqueViolation
@@ -195,28 +199,88 @@ def _make(pool, me, name, username, is_admin, password_hash, password) -> dict[s
     return {}
 
 
-# --- resetting a password ---------------------------------------------------------------------
+# --- the buttons on an account: reset password, make admin / staff, turn off / on ------------
+
+OWN_ACCOUNT = "You can't change your own account here; another admin can."
 
 
-@router.post("/accounts/{account_id}/reset-password")
-async def reset_password(request: Request, account_id: int):
-    version = await _posted_version(request)
-    password = passwords.make_temporary_password()
-    password_hash = await run_in_threadpool(passwords.hash_password, password)
-    await run_in_threadpool(
-        _reset,
-        request.app.state.pool,
-        request.state.staff,
-        account_id,
-        version,
-        password_hash,
-        password,
-        request.app.state.settings.shop_timezone,
-    )
-    return _back_to_admin()
+@dataclass(frozen=True)
+class AccountChange:
+    """What one account button does, once the shared checks have passed: change the locked
+    account and return the message to show, or return a message saying why not."""
+
+    apply: Callable[[psycopg.Connection, store.LockedAccount, int], dict]
+    removes_admin: bool = False  # make staff, turn off: refused for the only admin
 
 
-def _reset(pool, me, account_id, version, password_hash, password, shop_timezone) -> None:
+def _turned_off(account: store.LockedAccount) -> dict:
+    return _message(f"{account.name}'s account is turned off. Turn it on first.", "error")
+
+
+def _make_admin(conn, account, by) -> dict | None:
+    if not account.active:
+        return _turned_off(account)
+    if account.is_admin:
+        return _message(f"{account.name} is already an admin.", "error")
+    store.change_account(conn, account.id, "made_admin", by, is_admin=True)
+    return None
+
+
+def _make_staff(conn, account, by) -> dict | None:
+    if not account.active:
+        return _turned_off(account)
+    if not account.is_admin:
+        return _message(f"{account.name} is already staff.", "error")
+    store.change_account(conn, account.id, "made_staff", by, is_admin=False)
+    return None
+
+
+def _turn_off(conn, account, by) -> dict | None:
+    if not account.active:
+        return _message(f"{account.name}'s account is already turned off.", "error")
+    store.change_account(conn, account.id, "turned_off", by, active=False)
+    return None
+
+
+def _turn_on(conn, account, by) -> dict | None:
+    if account.active:
+        return _message(f"{account.name}'s account is already on.", "error")
+    store.change_account(conn, account.id, "turned_on", by, active=True)
+    return None
+
+
+ACTIONS = {
+    "make-admin": AccountChange(_make_admin),
+    "make-staff": AccountChange(_make_staff, removes_admin=True),
+    "turn-off": AccountChange(_turn_off, removes_admin=True),
+    "turn-on": AccountChange(_turn_on),
+}
+
+
+def _reset_to(password: str, password_hash: str) -> AccountChange:
+    def apply(conn, account, by) -> dict:
+        if not account.active:
+            return _turned_off(account)
+        store.reset_password(conn, account.id, password_hash, by)
+        return _message(
+            f"New temporary password for {account.name}: {password}. Their old password no "
+            "longer works; they choose a new one when they sign in. It is not shown again."
+        )
+
+    return AccountChange(apply)
+
+
+def _account_action(
+    pool, me, account_id: int, version: int, shop_timezone, change: AccountChange
+) -> None:
+    """Run one account button. Locks the acting admin's row and the account's row (in id order)
+    and, in this order: refuses an admin who lost admin a moment ago (403); refuses their own
+    account; refuses a page older than the account's last change; then lets the change decide.
+    Whatever it says is kept for this admin's next page.
+
+    Holding both rows is what keeps an admin: nobody acts on their own account, and an acting
+    admin is still an active admin, so the account acted on is never the only admin. Two admins
+    removing each other wait in turn, and the second is no longer an admin."""
     with transaction(pool) as conn:
         locked = store.lock_accounts(conn, [me.account_id, account_id])
         _still_admin(locked, me.account_id)
@@ -224,24 +288,52 @@ def _reset(pool, me, account_id, version, password_hash, password, shop_timezone
         if account is None:
             raise HTTPException(404)
         if account.id == me.account_id:
-            result = _message("Your own password can't be reset here.", "error")
-        elif not account.active:
-            result = _message(f"{account.name}'s account is turned off. Turn it on first.", "error")
+            only = change.removes_admin and store.active_admin_count(conn) == 1
+            result = _message(ONLY_ADMIN if only else OWN_ACCOUNT, "error")
         elif account.version != version:
             result = _message(changed_meanwhile(account, shop_timezone), "error")
         else:
-            store.reset_password(conn, account.id, password_hash, me.account_id)
-            result = _message(
-                f"New temporary password for {account.name}: {password}. Their old password no "
-                "longer works; they choose a new one when they sign in. It is not shown again."
-            )
-        store.set_flash(conn, me.session_token, [result])
+            result = change.apply(conn, account, me.account_id)
+        if result:
+            store.set_flash(conn, me.session_token, [result])
+
+
+async def _run(request: Request, account_id: int, change: AccountChange):
+    await run_in_threadpool(
+        _account_action,
+        request.app.state.pool,
+        request.state.staff,
+        account_id,
+        await _posted_version(request),
+        request.app.state.settings.shop_timezone,
+        change,
+    )
+    return _back_to_admin()
+
+
+@router.post("/accounts/{account_id}/reset-password")
+async def reset_password(request: Request, account_id: int):
+    password = passwords.make_temporary_password()
+    password_hash = await run_in_threadpool(passwords.hash_password, password)
+    return await _run(request, account_id, _reset_to(password, password_hash))
+
+
+def _add_action_route(path: str, change: AccountChange) -> None:
+    async def account_button(request: Request, account_id: int):
+        return await _run(request, account_id, change)
+
+    account_button.__name__ = path.replace("-", "_")
+    router.add_api_route(f"/accounts/{{account_id}}/{path}", account_button, methods=["POST"])
+
+
+for _path, _change in ACTIONS.items():
+    _add_action_route(_path, _change)
 
 
 # --- building the page ------------------------------------------------------------------------
 
 
-def _account_action(label: str, account: store.AccountRow, path: str, kind: str) -> Action:
+def _button(label: str, account: store.AccountRow, path: str, kind: str) -> Action:
     url = f"{ACCOUNTS_URL}/{account.id}/{path}"
     return Action(label, url, post=True, kind=kind, fields=(("version", str(account.version)),))
 
@@ -252,17 +344,17 @@ def _staff_account(account: store.AccountRow, your_id: int, only_admin: bool) ->
     if account.id == your_id:
         actions, note = (), ONLY_ADMIN if only_admin else YOURSELF
     elif not account.active:
-        actions = (_account_action("Turn on", account, "turn-on", "secondary"),)
+        actions = (_button("Turn on", account, "turn-on", "secondary"),)
     else:
         role = (
-            _account_action("Make staff", account, "make-staff", "secondary")
+            _button("Make staff", account, "make-staff", "secondary")
             if account.is_admin
-            else _account_action("Make admin", account, "make-admin", "secondary")
+            else _button("Make admin", account, "make-admin", "secondary")
         )
         actions = (
-            _account_action("Reset password", account, "reset-password", "secondary"),
+            _button("Reset password", account, "reset-password", "secondary"),
             role,
-            _account_action("Turn off", account, "turn-off", "quiet"),
+            _button("Turn off", account, "turn-off", "quiet"),
         )
     return StaffAccount(
         account.name,

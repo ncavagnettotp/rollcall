@@ -226,10 +226,14 @@ Every write is one `db.transaction()`. The locks:
   on the target row, and the version posted from the page must match `version`. A mismatch
   answers with the "changed by <name> at <time>" message, using `changed_by` and `changed_at`.
   On success, `version` goes up by one.
-- **Last-admin check:** make staff and turn off lock every active admin row with
-  `SELECT id FROM staff_accounts WHERE is_admin AND active ORDER BY id FOR UPDATE`, before the
-  target, in id order. Two admins removing each other therefore run one after the other, and the
-  second sees one admin left.
+- **Last-admin check:** every account action locks the acting admin's row and the account's row
+  (see "Locking order"). Under that lock the acting admin must still be an active admin, and
+  nobody may act on their own account, so the account acted on is never the only admin. Two
+  admins removing each other therefore run one after the other, and the second is refused for no
+  longer being an admin. (Planned first as locking every active admin row before the target;
+  built this way at task 6.3, because mixing that order with the two-row lock of the other
+  actions could deadlock, and the two rows are enough. A test runs the mutual removal 20 times
+  and fails if the lock is taken out.)
 - **The acting admin's own row** is re-read inside the transaction. If they were turned off or
   made staff a moment ago, the action is refused, and the middleware signs them out on the next
   request.
@@ -241,9 +245,16 @@ Every write is one `db.transaction()`. The locks:
 - **Locking order:** an account action locks the acting admin's row and the account's row in
   one `SELECT … ORDER BY id FOR UPDATE`, so two admins acting on each other's accounts wait in
   turn instead of deadlocking.
-- **Refused resets** (only possible from a hand-made request, since those rows have no button):
-  your own account gives "Your own password can't be reset here."; a turned-off one gives
-  "<name>'s account is turned off. Turn it on first." Neither makes a password.
+- **Refused account actions** (only possible from a hand-made request, since those rows have no
+  such button) change nothing, add no history and leave a message:
+  - your own account: "You can't change your own account here; another admin can.", or, for
+    make staff and turn off when you are the only admin, the "The only admin…" note
+  - a turned-off account (reset, make admin, make staff): "<name>'s account is turned off. Turn
+    it on first."
+  - nothing to do: "<name> is already an admin." / "… is already staff." / "<name>'s account is
+    already on." / "… is already turned off."
+  The four role and on/off actions show no message when they succeed: the row itself shows the
+  change, as in the approved mockups.
 - **The "in too long" setting:** `SELECT … FOR UPDATE` on row 1 and a version compare. A
   mismatch re-renders with `SettingsForm.conflict`.
 - **Choosing a new password:** the form carries the account `version`. A mismatch means it
