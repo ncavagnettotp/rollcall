@@ -1,6 +1,6 @@
-"""The sign-in pages: setting up the first admin on a fresh install, signing in and signing out
-(add-accounts design.md decisions 3, 5, 8, 9 and 11). Choosing a new password comes in a later
-task.
+"""The sign-in pages: setting up the first admin on a fresh install, signing in, signing out,
+and choosing one's own password after signing in with a temporary one (add-accounts design.md
+decisions 3, 5, 8, 9 and 11).
 
 The setup form is open only while no staff account exists. Two people setting up at the same
 moment make one account: store.make_first_admin holds a lock, and the second gets the sign-in
@@ -17,14 +17,20 @@ from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from rollcall.accounts import passwords, sessions, store
 from rollcall.db import transaction
 from rollcall.views.shared import Message
-from rollcall.views.sign_in import SetupForm, SetupInput, SignInForm, SignInPage
+from rollcall.views.sign_in import (
+    PasswordForm,
+    SetupForm,
+    SetupInput,
+    SignInForm,
+    SignInPage,
+)
 from rollcall.web import read_form, render, safe_return
 
 router = APIRouter()
@@ -177,6 +183,73 @@ async def sign_out(request: Request):
 def _end_session(pool, token: str) -> None:
     with pool.connection() as conn:
         store.delete_session(conn, token)
+
+
+# --- choosing a new password -----------------------------------------------------------------
+
+NEW_PASSWORD_TITLE = "Choose a new password"
+
+
+def _password_page(request: Request, errors: dict[str, str], status_code: int = 200):
+    staff = request.state.staff
+    form = PasswordForm(NEW_PASSWORD_URL, staff.name, SIGN_OUT_URL, errors, staff.version)
+    return _show(request, SignInPage(NEW_PASSWORD_TITLE, change_password=form), status_code)
+
+
+@router.get(NEW_PASSWORD_URL)
+async def new_password_form(request: Request):
+    if not await run_in_threadpool(_still_temporary, request.app.state.pool, request.state.staff):
+        return RedirectResponse("/", status_code=303)
+    return _password_page(request, {})
+
+
+@router.post(NEW_PASSWORD_URL)
+async def choose_new_password(request: Request):
+    """Saves the person's own password. The form carries the account version it was shown
+    with; if the account changed since (the same person saved in another browser), nothing is
+    saved and this browser is signed out."""
+    staff = request.state.staff
+    pool = request.app.state.pool
+    if not await run_in_threadpool(_still_temporary, pool, staff):
+        return RedirectResponse("/", status_code=303)
+
+    form = await read_form(request)
+    try:
+        version = int(form.get("version", ""))
+    except ValueError:
+        raise HTTPException(400) from None
+    password = form.get("password", "")
+    errors = passwords.password_problems(password, form.get("password_again", ""))
+    if errors:
+        return _password_page(request, errors, 422)
+
+    password_hash = await run_in_threadpool(passwords.hash_password, password)
+    saved = await run_in_threadpool(
+        _choose_own_password, pool, staff.account_id, version, password_hash, staff.session_token
+    )
+    if not saved:
+        response = RedirectResponse(SIGN_IN_URL, status_code=303)
+        response.raw_headers.append(_session_cookie(request, None))
+        return response
+    return RedirectResponse("/", status_code=303)
+
+
+def _still_temporary(pool, staff) -> bool:
+    """Whether this account still signs in with a temporary password. Read afresh: the access
+    check lets every signed-in account reach this address."""
+    with pool.connection() as conn:
+        row = conn.execute(
+            "SELECT must_change_password FROM staff_accounts WHERE id = %s", (staff.account_id,)
+        ).fetchone()
+    return bool(row and row[0])
+
+
+def _choose_own_password(pool, account_id, version, password_hash, token) -> bool:
+    with transaction(pool) as conn:
+        saved = store.choose_own_password(conn, account_id, version, password_hash, token)
+        if not saved:
+            store.delete_session(conn, token)
+        return saved
 
 
 # --- setting up the first admin ---------------------------------------------------------------

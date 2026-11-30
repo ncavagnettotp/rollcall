@@ -1,8 +1,8 @@
 """Who may open what (accounts spec: Pages need a signed-in staff account, Sessions and signing
 out, Temporary password replaced at first sign-in; add-accounts design.md decisions 5 and 6).
 
-The new-password page comes in a later task; until then its address answers 404, and these
-tests check only that the access rules let it through.
+These tests check only what the access rules let through; the pages themselves are tested in
+test_setup.py, test_sign_in.py and test_password_change.py.
 """
 
 from urllib.parse import parse_qs, urlsplit

@@ -155,6 +155,32 @@ def record_sign_in(
     )
 
 
+def choose_own_password(
+    conn: psycopg.Connection, account_id: int, version: int, password_hash: str, keep_token: str
+) -> bool:
+    """Replace a temporary password with the person's own, if the account is still at the
+    version their form was shown with and still needs one. Ends every other session of the
+    account and records it in history. Returns False, changing nothing, otherwise. Run inside a
+    transaction: the account row stays locked until it ends."""
+    row = conn.execute(
+        "SELECT version, must_change_password FROM staff_accounts WHERE id = %s FOR UPDATE",
+        (account_id,),
+    ).fetchone()
+    if row is None or row[0] != version or not row[1]:
+        return False
+    conn.execute(
+        "UPDATE staff_accounts SET password_hash = %s, must_change_password = false,"
+        " version = version + 1, changed_at = now(), changed_by = id WHERE id = %s",
+        (password_hash, account_id),
+    )
+    conn.execute(
+        "DELETE FROM sessions WHERE account_id = %s AND token_hash <> %s",
+        (account_id, token_hash(keep_token)),
+    )
+    record_history(conn, by_account_id=account_id, action="password_chosen", account_id=account_id)
+    return True
+
+
 def start_session(conn: psycopg.Connection, account_id: int) -> str:
     """Start a session for the account and return the token for the browser's cookie."""
     token = new_token()

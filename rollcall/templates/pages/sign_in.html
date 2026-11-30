@@ -47,6 +47,7 @@
   {% set form = page.change_password %}
   {% set e = form.errors %}
   <form method="post" action="{{ form.action_url }}" class="rc-card">
+    {% if form.version is not none %}<input type="hidden" name="version" value="{{ form.version }}">{% endif %}
     <p>You signed in, {{ form.name }}, with a temporary password from an admin. Choose your own
       before going on; nobody else will know it.</p>
     {{ field("password", "New password", type="password", required=True, autocomplete="new-password", hint=hint, error=e.get("password")) }}

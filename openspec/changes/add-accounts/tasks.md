@@ -112,7 +112,7 @@ is green (ruff check, ruff format check, pytest).
 
 ## 5. Choosing a new password
 
-- [ ] 5.1 Write `tests/test_password_change.py`:
+- [x] 5.1 Write `tests/test_password_change.py`:
   - **Signing in with a temporary password:** opens the form greeting the person by name.
   - **Saving a valid password:**
     - leads to `/`

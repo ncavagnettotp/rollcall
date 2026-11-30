@@ -236,7 +236,10 @@ Every write is one `db.transaction()`. The locks:
   mismatch re-renders with `SettingsForm.conflict`.
 - **Choosing a new password:** the form carries the account `version`. A mismatch means it
   was changed in another browser, so this session is ended (scenario "same account in two
-  browsers").
+  browsers"). The row is locked with `FOR UPDATE`, and it is also refused if
+  `must_change_password` is already off. The refused browser goes to `/sign-in` with its cookie
+  cleared. `/password` sends an account without a temporary password to `/`, since changing
+  one's own password otherwise is out of scope.
 
 ### 10. Forms and messages
 

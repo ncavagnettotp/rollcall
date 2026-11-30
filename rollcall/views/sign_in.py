@@ -47,6 +47,7 @@ class PasswordForm:
     name: str  # who is signed in
     sign_out_url: str
     errors: Mapping[str, str] = field(default_factory=dict)
+    version: int | None = None  # of the account when the form was shown; None in the gallery
 
 
 @dataclass(frozen=True)
