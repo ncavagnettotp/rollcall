@@ -88,6 +88,21 @@ def test_setting_up_makes_an_admin_signs_them_in_and_opens_the_start_page(fresh_
     assert "Sign out" in text(start)
 
 
+def test_setting_up_counts_as_the_first_sign_in(fresh_install):
+    """Owner's call at sign-off: the first admin is not listed as "Never signed in"."""
+    fresh_install.post("/setup", data=MARCUS, follow_redirects=False)
+    with fresh_install.app.state.pool.connection() as conn:
+        [(signed_in, made)] = conn.execute(
+            "SELECT last_signed_in_at, created_at FROM staff_accounts"
+        ).fetchall()
+    assert signed_in is not None
+    assert signed_in >= made
+
+    row = text(fresh_install.get("/admin"))
+    assert "Never signed in" not in row
+    assert "Last signed in" in row
+
+
 def test_the_password_is_stored_only_as_a_hash(fresh_install):
     fresh_install.post("/setup", data=MARCUS, follow_redirects=False)
     with fresh_install.app.state.pool.connection() as conn:

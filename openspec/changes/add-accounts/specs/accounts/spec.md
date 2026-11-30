@@ -23,6 +23,8 @@ an account without an admin SHALL exist.
 - **GIVEN** the setup form is open on a fresh install
 - **WHEN** Marcus enters "Marcus Oyelaran", username `marcus.o` and the same valid password twice
 - **THEN** an admin account is made for him, he is signed in, and the start page opens
+- **AND** setting up counts as his first sign-in: Admin settings shows his last sign-in time, not
+  "Never signed in"
 
 #### Scenario: Setup after the first account
 - **GIVEN** at least one staff account exists

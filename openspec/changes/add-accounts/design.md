@@ -221,7 +221,9 @@ Every write is one `db.transaction()`. The locks:
 - **First-admin setup:** `pg_advisory_xact_lock(<setup key>)`, then `SELECT count(*)`. A second
   setup finds one account and gets the "just set up by someone else" result: the sign-in page,
   shown in place with status 409, because a redirect would lose the message. The password is
-  hashed before the lock, so the lock is held only for the inserts.
+  hashed before the lock, so the lock is held only for the inserts. Setup signs the first admin
+  in, so the same transaction sets their `last_signed_in_at`: Admin settings shows their sign-in
+  time, not "Never signed in" (owner's call at sign-off).
 - **Account actions** (reset, make admin, make staff, turn off, turn on): `SELECT … FOR UPDATE`
   on the target row, and the version posted from the page must match `version`. A mismatch
   answers with the "changed by <name> at <time>" message, using `changed_by` and `changed_at`.

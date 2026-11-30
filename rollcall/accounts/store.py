@@ -68,9 +68,9 @@ SETUP_LOCK_KEY = 0x53657475
 def make_first_admin(
     conn: psycopg.Connection, *, name: str, username: str, password_hash: str
 ) -> int | None:
-    """Add the first account, as an admin, and record it in history. Returns its id, or None
-    when an account already exists (someone else set up first). Run inside a transaction: the
-    lock is held until it ends, so two setups at once make one account."""
+    """Add the first account, as an admin signed in from now, and record it in history. Returns
+    its id, or None when an account already exists (someone else set up first). Run inside a
+    transaction: the lock is held until it ends, so two setups at once make one account."""
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (SETUP_LOCK_KEY,))
     if any_accounts(conn):
         return None
@@ -83,6 +83,8 @@ def make_first_admin(
         must_change_password=False,
         changed_by=None,
     )
+    # Setting up signs them in, so it counts as their first sign-in.
+    conn.execute("UPDATE staff_accounts SET last_signed_in_at = now() WHERE id = %s", (account_id,))
     record_history(conn, by_account_id=account_id, action="first_admin", account_id=account_id)
     return account_id
 
