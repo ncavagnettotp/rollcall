@@ -5,7 +5,13 @@ from pathlib import Path
 
 import pytest
 
-VENDOR = Path(__file__).parent.parent / "rollcall" / "static" / "vendor"
+PACKAGE = Path(__file__).parent.parent / "rollcall"
+VENDOR = PACKAGE / "static" / "vendor"
+
+
+def vendored_path(name: str) -> Path:
+    """A plain name is in static/vendor/; a name with a folder is relative to the package."""
+    return PACKAGE / name if "/" in name else VENDOR / name
 
 
 def vendored_files():
@@ -26,15 +32,26 @@ def test_htmx_and_pico_are_both_recorded():
 
 @pytest.mark.parametrize(("name", "version", "sha256"), vendored_files())
 def test_vendored_file_matches_its_recorded_checksum(name, version, sha256):
-    content = (VENDOR / name).read_bytes()
+    content = vendored_path(name).read_bytes()
     assert hashlib.sha256(content).hexdigest() == sha256
     assert version in name
 
 
 def test_every_vendored_file_is_recorded():
-    recorded = {name for name, _, _ in vendored_files()}
+    recorded = {name for name, _, _ in vendored_files() if "/" not in name}
     on_disk = {path.name for path in VENDOR.iterdir() if path.name != "VENDORED.txt"}
     assert on_disk == recorded
+
+
+def test_the_word_list_for_temporary_passwords_is_recorded():
+    """The EFF short word list 2.0, kept exactly as published: 1,296 dice-numbered lines."""
+    names = [name for name, _, _ in vendored_files()]
+    assert "accounts/eff-short-wordlist-2.0.txt" in names
+    lines = (PACKAGE / "accounts" / "eff-short-wordlist-2.0.txt").read_text().splitlines()
+    assert len(lines) == 1296
+    numbers = [line.split("\t")[0] for line in lines]
+    assert len(set(numbers)) == 1296
+    assert all(len(n) == 4 and set(n) <= set("123456") for n in numbers)
 
 
 @pytest.mark.parametrize(

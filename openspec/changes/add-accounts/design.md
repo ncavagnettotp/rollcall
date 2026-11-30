@@ -39,7 +39,9 @@ builder; both are decided here. Requirements are in `specs/accounts/spec.md`.
 rollcall/accounts/
   __init__.py
   passwords.py     hash, verify, needs-rehash, check rules, make temporary passwords
-  wordlist.txt     EFF short word list 2.0 (1,296 words, CC BY 3.0), recorded in VENDORED.txt
+  eff-short-wordlist-2.0.txt
+                   EFF short word list 2.0 (1,296 words, CC BY 3.0) exactly as published,
+                   recorded in static/vendor/VENDORED.txt; not served
   store.py         all account, session, failure, setting and history SQL
   sessions.py      cookie, session lookup, the access middleware
   sign_in.py       /sign-in, /sign-out, /setup, /password routes
@@ -104,8 +106,8 @@ The hash runs in FastAPI's thread pool (the handlers are sync), so it never bloc
 
 ### 4. Temporary passwords
 
-A temporary password is three words drawn with `secrets.choice` from the vendored list, plus two
-digits, joined by dashes, like `cobalt-river-lamp-58`. That is about 37 bits; it is enough because:
+A temporary password is three words drawn with `secrets.choice` from the vendored list (only
+its letters-only words: 1,295, since `yo-yo` is left out), plus two digits, joined by dashes, like `cobalt-river-lamp-58`. That is about 37 bits; it is enough because:
 
 - it works only until the first sign-in
 - tries are slowed (decision 8)

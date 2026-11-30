@@ -6,8 +6,8 @@ is green (ruff check, ruff format check, pytest).
 
 ## 1. Storage and passwords
 
-- [ ] 1.1 Add `argon2-cffi` to `pyproject.toml` and run `uv lock`. Vendor the EFF short word
-  list 2.0 as `rollcall/accounts/wordlist.txt`, recording its source URL, licence (CC BY 3.0) and
+- [x] 1.1 Add `argon2-cffi` to `pyproject.toml` and run `uv lock`. Vendor the EFF short word
+  list 2.0 as `rollcall/accounts/eff-short-wordlist-2.0.txt`, recording its source URL, licence (CC BY 3.0) and
   SHA-256 in `rollcall/static/vendor/VENDORED.txt` (design 1, 4).
   - Verify: `uv sync` succeeds, and a test checks the list's checksum and its 1,296 words.
 - [ ] 1.2 Write `tests/test_accounts_schema.py` against the migrated test database:
