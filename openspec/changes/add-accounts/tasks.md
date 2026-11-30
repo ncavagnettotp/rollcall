@@ -217,7 +217,7 @@ is green (ruff check, ruff format check, pytest).
 
 ## 8. What to try (shop owner, in a browser)
 
-- [ ] 8.1 Owner sign-off:
+- [x] 8.1 Owner sign-off:
   1. Run `docker compose down -v` (this wipes the test data), then `docker compose up -d --build`.
   2. Open http://localhost:8080. You should see "Set up Rollcall". Make yourself the first admin.
      You land on the start page with your name and Sign out at the top, and an Admin settings link.
