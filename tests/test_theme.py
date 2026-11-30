@@ -21,8 +21,10 @@ def html_tag(html: str) -> str:
 
 
 @pytest.fixture(autouse=True)
-def fresh_cookies(client):
+def fresh_cookies(client, make_account, signed_in_client):
+    """No mode chosen yet, and signed in: pages need a signed-in staff member."""
     client.cookies.clear()
+    signed_in_client(make_account(), client)
     yield
     client.cookies.clear()
 

@@ -7,22 +7,30 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rollcall.main import create_app
+from tests.conftest import ORIGIN
 
 CODE = re.compile(r"E-[A-Z0-9]{6}")
 SECRET_DETAIL = "secret detail: SELECT password FROM staff /srv/rollcall/app.py"
 HTMX = {"HX-Request": "true"}
 
 
+@pytest.fixture(autouse=True)
+def signed_in(client, make_account, signed_in_client):
+    """Pages need a signed-in staff member; the error pages are tested as staff see them."""
+    signed_in_client(make_account(), client)
+
+
 @pytest.fixture
-def failing_client(settings):
-    """An app with one extra route that always fails with an unhandled error."""
+def failing_client(settings, make_account, signed_in_client):
+    """An app with one extra route that always fails with an unhandled error, signed in."""
     app = create_app(settings)
 
     @app.get("/explode")
     def explode():
         raise RuntimeError(SECRET_DETAIL)
 
-    with TestClient(app, raise_server_exceptions=False) as test_client:
+    with TestClient(app, raise_server_exceptions=False, headers=ORIGIN) as test_client:
+        signed_in_client(make_account(), test_client)
         yield test_client
 
 

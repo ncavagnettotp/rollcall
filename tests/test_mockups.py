@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from rollcall.main import create_app
 from rollcall.mockups import samples
+from tests.conftest import ORIGIN
 
 STATE_URLS = [
     f"/mockups/pages/{page.slug}/{state.slug}" for page in samples.PAGES for state in page.states
@@ -44,7 +45,7 @@ def gallery(database_url, tmp_path_factory):
             "MOCKUPS": "on",
         }
     )
-    with TestClient(create_app(settings)) as test_client:
+    with TestClient(create_app(settings), headers=ORIGIN) as test_client:
         yield test_client
 
 

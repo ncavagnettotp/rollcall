@@ -68,6 +68,12 @@ def parse(html: str) -> PageParts:
     return parts
 
 
+@pytest.fixture(autouse=True)
+def signed_in(client, make_account, signed_in_client):
+    """Pages need a signed-in staff member: this browser is Dana Whitfield, not an admin."""
+    signed_in_client(make_account("Dana Whitfield"), client)
+
+
 @pytest.fixture
 def start_page(client):
     response = client.get("/")
@@ -126,6 +132,30 @@ def test_every_nav_link_leads_to_a_page(client, start_page):
     _, page = start_page
     for link in page.nav_links:
         assert client.get(link).status_code == 200, link
+
+
+def test_every_nav_link_leads_to_a_page_for_an_admin_too(make_account, signed_in_client):
+    admin = signed_in_client(make_account("Marcus Oyelaran", admin=True))
+    page = parse(admin.get("/").text)
+    assert page.nav_links
+    for link in page.nav_links:
+        assert admin.get(link).status_code == 200, link
+
+
+def test_the_start_page_shows_who_is_signed_in_with_sign_out(start_page):
+    """Platform spec, Shared page frame: Start page in the frame."""
+    response, page = start_page
+    assert "Dana Whitfield" in page.header_text
+    assert '<form method="post" action="/sign-out">' in response.text
+    assert ">Sign out</button>" in response.text
+    assert "Rollcall is running" in response.text
+
+
+def test_signed_out_there_is_no_frame_to_see(client):
+    client.cookies.clear()
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 303
+    assert "Dana Whitfield" not in response.text
 
 
 def test_no_inline_scripts_or_styles(start_page):

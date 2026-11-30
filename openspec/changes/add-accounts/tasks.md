@@ -41,7 +41,7 @@ is green (ruff check, ruff format check, pytest).
   - Verify: the existing `tests/test_theme.py` and `tests/test_mockups.py` pass unchanged.
   - Verify: new tests in `tests/test_components.py` show that an Action with fields renders hidden
     inputs and an `admins_only` item is hidden for staff.
-- [ ] 2.2 Add the fixtures `make_account` and `signed_in_client` (design 12) to
+- [x] 2.2 Add the fixtures `make_account` and `signed_in_client` (design 12) to
   `tests/conftest.py`. Write `tests/test_access.py`:
   - **No accounts:** `/` and `/admin` redirect to `/setup`.
   - **With an account and no cookie:**
@@ -60,7 +60,7 @@ is green (ruff check, ruff format check, pytest).
   - Verify: the tests fail. Then implement `rollcall/accounts/sessions.py` and `store.py` (the
     session parts), wire the middleware and `signed_in` into `main.py` and `web.render`, and
     verify they pass.
-- [ ] 2.3 Update the existing frame and page tests to sign in first:
+- [x] 2.3 Update the existing frame and page tests to sign in first:
   - `tests/test_frame.py`
   - `tests/test_errors.py`
   - `tests/test_smoke.py`
@@ -69,7 +69,7 @@ is green (ruff check, ruff format check, pytest).
   Add the platform delta's scenarios to `tests/test_frame.py`:
   - the start page with the name and Sign out
   - no dead links for staff and for an admin
-  - the Admin link for admins only
+  - the Admin link for admins only: moved to 6.1, which adds the link with the page it opens
   - Verify: `scripts/test.sh` passes.
 
 ## 3. First admin
@@ -127,7 +127,10 @@ is green (ruff check, ruff format check, pytest).
 
 ## 6. Admin settings
 
-- [ ] 6.1 Write `tests/test_admin_page.py`:
+- [ ] 6.1 Register the admin-only `NavItem("Admin", "/admin", admins_only=True)` in `main.py`
+  with the page, and add the platform scenario "Admin link for admins only" to
+  `tests/test_frame.py` (an admin's navigation has `/admin`, a staff member's doesn't). Write
+  `tests/test_admin_page.py`:
   - **Access:**
     - staff get 403 "For admins only" on GET `/admin` and on every admin POST
     - an admin gets 200

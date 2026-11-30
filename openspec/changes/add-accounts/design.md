@@ -190,7 +190,8 @@ The database lookups in the middleware go through `run_in_threadpool`, since the
   every context from `request.state.staff`.
 - `NavItem` gains `admins_only: bool = False`. `base.html` skips such items unless
   `signed_in.is_admin`.
-- `main.py` registers `NavItem("Admin", "/admin", admins_only=True)`.
+- `main.py` registers `NavItem("Admin", "/admin", admins_only=True)` together with the `/admin`
+  page (task 6.1), so the navigation never links to a page that isn't there yet.
 - The gallery keeps passing its own `signed_in` and `nav_items`, which override these.
 
 ### 8. Slowing failed sign-ins
@@ -259,7 +260,10 @@ Every write is one `db.transaction()`. The locks:
 
 - **Fixtures:** `tests/conftest.py` gains:
   - `make_account(name, username, *, admin=False, password=…)`, which inserts through `store`
-  - `signed_in_client(account)`, which signs in through `/sign-in`, so the cookie is real
+  - `signed_in_client(account)`, which starts the session with `store.start_session`, the same
+    function signing in uses, and puts its token in a new browser's cookie. The cookie is real;
+    the fixture doesn't depend on the sign-in page, which comes later (task 4.1)
+  - `new_browser()`, another browser on the same running app, with its own cookies
 - **Origin header:** test clients send `Origin: http://testserver` by default. One test leaves it
   out to prove the 403.
 - **Existing tests:** frame and page tests that opened `/` without an account now make one and

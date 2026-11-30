@@ -18,6 +18,8 @@ from jinja2 import StrictUndefined
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from rollcall.views.frame import SignedInStaff
+
 PACKAGE_DIR = Path(__file__).parent
 TEMPLATES_DIR = PACKAGE_DIR / "templates"
 STATIC_DIR = PACKAGE_DIR / "static"
@@ -83,6 +85,8 @@ def theme_of(request: Request) -> str | None:
     return value if value in THEME_MODES else None
 
 
+SIGN_OUT_URL = "/sign-out"
+
 # --- small forms and return addresses ------------------------------------------------------
 
 DEFAULT_FORM_BYTES = 4096
@@ -141,9 +145,15 @@ def make_templates(shop_timezone: ZoneInfo, nav_items: list[NavItem]) -> Jinja2T
 
 
 def render(request: Request, template: str, context: dict | None = None, status_code: int = 200):
-    """Render a page (or fragment) with the app's templates."""
+    """Render a page (or fragment) with the app's templates. The frame shows the signed-in staff
+    member (accounts.sessions puts them on request.state) unless the page passes its own."""
     templates: Jinja2Templates = request.app.state.templates
-    return templates.TemplateResponse(request, template, context or {}, status_code=status_code)
+    context = dict(context or {})
+    if "signed_in" not in context:
+        staff = getattr(request.state, "staff", None)
+        if staff is not None:
+            context["signed_in"] = SignedInStaff(staff.name, staff.is_admin, SIGN_OUT_URL)
+    return templates.TemplateResponse(request, template, context, status_code=status_code)
 
 
 class SecurityHeaders:
