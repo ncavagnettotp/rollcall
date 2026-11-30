@@ -30,7 +30,7 @@
         <li><a href="{{ mockup.home_url if mockup else '/' }}" class="brand"><strong>Rollcall</strong></a></li>
       </ul>
       <ul>
-        {% for item in nav_items %}
+        {% for item in nav_items if not item.admins_only or (signed_in and signed_in.is_admin) %}
         <li><a href="{{ item.url }}"{% if item.is_current(request.url.path) %} aria-current="page"{% endif %}>{{ item.label }}</a></li>
         {% endfor %}
         <li class="theme-switch">

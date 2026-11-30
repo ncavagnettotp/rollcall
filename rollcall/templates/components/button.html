@@ -6,12 +6,12 @@
 <button type="{{ type }}" class="{{ 'rc-link-button' if kind == 'link' else 'rc-button rc-' ~ kind }}">{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ label }}</button>
 {%- endmacro %}
 
-{#- An action on a page (views: Action): a small form when it changes data, else a link drawn
-    as a button. -#}
+{#- An action on a page (views: Action): a small form when it changes data, posting its hidden
+    fields too, else a link drawn as a button. -#}
 {% macro action_button(action) -%}
 {% set classes = "rc-button rc-" ~ action.kind %}
 {% if action.post -%}
-<form method="post" action="{{ action.url }}"><button type="submit" class="{{ classes }}">{{ action_icon(action.label) }}{{ action.label }}</button></form>
+<form method="post" action="{{ action.url }}">{% for name, value in action.fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}<button type="submit" class="{{ classes }}">{{ action_icon(action.label) }}{{ action.label }}</button></form>
 {%- else -%}
 <a href="{{ action.url }}" role="button" class="{{ classes }}">{{ action_icon(action.label) }}{{ action.label }}</a>
 {%- endif %}

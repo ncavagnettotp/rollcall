@@ -34,7 +34,7 @@ is green (ruff check, ruff format check, pytest).
 
 ## 2. Sessions, access and the frame
 
-- [ ] 2.1 Move `read_form` and `safe_return` from `pages/theme.py` to `web.py` (`max_bytes`
+- [x] 2.1 Move `read_form` and `safe_return` from `pages/theme.py` to `web.py` (`max_bytes`
   parameter). Add `Action.fields`, rendered by `action_button` as hidden inputs. Add
   `NavItem.admins_only`, which `base.html` hides unless `signed_in.is_admin`. Add 403
   "For admins only" to `web.FRIENDLY`.

@@ -9,9 +9,10 @@ from datetime import date, datetime
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
+from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.templating import Jinja2Templates
 from jinja2 import StrictUndefined
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -53,6 +54,7 @@ mimetypes.add_type("text/javascript", ".js")
 class NavItem:
     label: str
     url: str
+    admins_only: bool = False  # shown only to a signed-in admin (base.html)
 
     def is_current(self, path: str) -> bool:
         """True on this item's page and on the pages below it (but "/" only on itself)."""
@@ -79,6 +81,36 @@ def theme_of(request: Request) -> str | None:
     """The mode this browser chose, or None to follow the device. Anything else is ignored."""
     value = request.cookies.get(THEME_COOKIE)
     return value if value in THEME_MODES else None
+
+
+# --- small forms and return addresses ------------------------------------------------------
+
+DEFAULT_FORM_BYTES = 4096
+
+
+def safe_return(address: str) -> str:
+    """The address to go back to: a path inside Rollcall, otherwise the start page."""
+    if not address.startswith("/") or address.startswith(("//", "/\\")):
+        return "/"
+    if "\\" in address or any(ord(c) < 32 or ord(c) == 127 for c in address):
+        return "/"
+    return address
+
+
+async def read_form(request: Request, max_bytes: int = DEFAULT_FORM_BYTES) -> dict[str, str]:
+    """A small url-encoded form (sign-in, the light/dark switch, admin buttons), refused with 400
+    when it is larger than max_bytes or not valid. Read with the standard library: these forms
+    are a few short fields, which doesn't justify a form-parsing dependency."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > max_bytes:
+            raise HTTPException(400)
+    try:
+        fields = parse_qs(body.decode("utf-8"), keep_blank_values=True, max_num_fields=10)
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(400) from None
+    return {name: values[0] for name, values in fields.items()}
 
 
 def format_shop_date(day: date) -> str:
@@ -147,6 +179,10 @@ log_errors = logging.getLogger("rollcall.errors")
 
 CODE_ALPHABET = string.ascii_uppercase + string.digits
 FRIENDLY = {
+    403: (
+        "For admins only",
+        "Admin settings are for admins. Ask an admin if something there needs changing.",
+    ),
     404: ("Page not found", "There is no page at this address."),
     405: ("Not allowed here", "That action is not available on this page."),
 }

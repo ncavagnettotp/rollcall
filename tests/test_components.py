@@ -114,6 +114,143 @@ def test_button_component(env):
     assert with_icon.endswith("</svg>Edit</button>")
 
 
+ACTION_BUTTON = '{% from "components/button.html" import action_button %}{{ action_button(a) }}'
+
+
+def test_an_action_posts_its_hidden_fields(env):
+    """An admin's button sends the account version it was shown (add-accounts design 10)."""
+    from rollcall.views.shared import Action
+
+    action = Action(
+        "Make admin", "/admin/accounts/7/make-admin", post=True, fields=(("version", "3"),)
+    )
+    html = render_component(env, ACTION_BUTTON, a=action)
+    assert html.strip().startswith('<form method="post" action="/admin/accounts/7/make-admin">')
+    assert '<input type="hidden" name="version" value="3">' in html
+    assert html.index('name="version"') < html.index("<button")
+
+
+def test_hidden_field_values_are_escaped(env):
+    from rollcall.views.shared import Action
+
+    action = Action("Go", "/x", post=True, fields=(("note", '"><script>'),))
+    html = render_component(env, ACTION_BUTTON, a=action)
+    assert "<script>" not in html
+    assert 'value="&#34;&gt;&lt;script&gt;"' in html
+
+
+def test_an_action_without_fields_is_unchanged(env):
+    from rollcall.views.shared import Action
+
+    html = render_component(env, ACTION_BUTTON, a=Action("Turn off", "/x", post=True))
+    assert 'type="hidden"' not in html
+
+
+# --- navigation for admins only ---------------------------------------------------------------
+
+
+def frame_html(env, signed_in) -> str:
+    """The frame alone, as the page at / would show it to `signed_in`."""
+    from starlette.requests import Request
+
+    from rollcall.web import NavItem
+
+    request = Request({"type": "http", "path": "/", "query_string": b"", "headers": []})
+    nav_items = [NavItem("Home", "/"), NavItem("Admin", "/admin", admins_only=True)]
+    return env.get_template("base.html").render(
+        request=request, nav_items=nav_items, signed_in=signed_in
+    )
+
+
+def test_the_admin_link_is_shown_to_admins():
+    from rollcall.views.frame import SignedInStaff
+
+    env = make_templates(ZoneInfo("America/Chicago"), nav_items=[]).env
+    html = frame_html(env, SignedInStaff("Marcus Oyelaran", True, "/sign-out"))
+    assert 'href="/admin"' in html
+    assert 'href="/"' in html
+
+
+@pytest.mark.parametrize("staff_is_admin", [False, None], ids=["staff", "signed-out"])
+def test_the_admin_link_is_hidden_from_staff_and_when_signed_out(env, staff_is_admin):
+    from rollcall.views.frame import SignedInStaff
+
+    signed_in = None if staff_is_admin is None else SignedInStaff("Dana", False, "/sign-out")
+    html = frame_html(env, signed_in)
+    assert 'href="/admin"' not in html
+    assert ">Home</a>" in html
+
+
+def test_admins_only_is_off_by_default():
+    from rollcall.web import NavItem
+
+    assert NavItem("Home", "/").admins_only is False
+
+
+def test_403_says_for_admins_only():
+    from rollcall.web import FRIENDLY
+
+    title, message = FRIENDLY[403]
+    assert title == "For admins only"
+    assert "admin" in message.lower()
+
+
+# --- the small form reader and safe return addresses -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("address", "safe"),
+    [
+        ("/admin", "/admin"),
+        ("/search?q=nokian", "/search?q=nokian"),
+        ("//example.com", "/"),
+        ("/\\example.com", "/"),
+        ("https://example.com", "/"),
+        ("admin", "/"),
+        ("", "/"),
+        ("/a\nb", "/"),
+    ],
+)
+def test_safe_return_stays_inside_rollcall(address, safe):
+    from rollcall.web import safe_return
+
+    assert safe_return(address) == safe
+
+
+def form_request(body: bytes):
+    from starlette.requests import Request
+
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    scope = {"type": "http", "method": "POST", "path": "/", "query_string": b"", "headers": []}
+    return Request(scope, receive)
+
+
+def test_read_form_reads_a_small_form():
+    import asyncio
+
+    from rollcall.web import read_form
+
+    form = asyncio.run(read_form(form_request(b"username=dana&password=a+b%26c&blank=")))
+    assert form == {"username": "dana", "password": "a b&c", "blank": ""}
+
+
+def test_read_form_refuses_a_form_over_its_limit():
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from rollcall.web import read_form
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(read_form(form_request(b"x=" + b"a" * 100), max_bytes=50))
+    assert caught.value.status_code == 400
+    assert asyncio.run(read_form(form_request(b"x=" + b"a" * 100), max_bytes=200)) == {
+        "x": "a" * 100
+    }
+
+
 def test_table_component(env):
     source = '{% from "components/table.html" import table %}{{ table(headers, rows) }}'
     html = render_component(env, source, headers=["Size", "Brand"], rows=[["225/55R17", "Nokian"]])

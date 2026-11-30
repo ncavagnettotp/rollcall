@@ -18,6 +18,8 @@ class Action:
     url: str
     post: bool = False
     kind: str = "primary"  # primary, secondary or quiet (see components/button.html)
+    # Hidden (name, value) pairs the form posts, e.g. the version of the record it was shown.
+    fields: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
