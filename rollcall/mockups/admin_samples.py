@@ -8,6 +8,7 @@ lead to the state that shows their result.
 from dataclasses import replace
 from datetime import UTC, datetime
 
+from rollcall.accounts.admin import ONLY_ADMIN, YOURSELF
 from rollcall.mockups.urls import page_url
 from rollcall.views.admin import (
     AccountForm,
@@ -17,11 +18,6 @@ from rollcall.views.admin import (
     StaffAccount,
 )
 from rollcall.views.shared import Action, Conflict, Message
-
-ONLY_ADMIN = (
-    "The only admin, so it can't be made staff or turned off. Make another account an admin first."
-)
-YOURSELF = "Your own account: another admin can make it staff or turn it off."
 
 
 def state(slug: str) -> str:

@@ -233,3 +233,16 @@ def test_shop_time_refuses_times_without_a_zone():
 
     with pytest.raises(ValueError):
         format_shop_time(datetime(2026, 1, 15, 18, 5), ZoneInfo("America/Chicago"))
+
+
+def test_only_admins_see_admin_settings_in_the_navigation(
+    start_page, make_account, signed_in_client
+):
+    """Platform spec, Shared page frame: Admin link for admins only."""
+    _, staff_page = start_page
+    assert "/admin" not in staff_page.nav_links
+
+    admin = signed_in_client(make_account("Marcus Oyelaran", admin=True))
+    admin_html = admin.get("/").text
+    assert "/admin" in parse(admin_html).nav_links
+    assert ">Admin settings</a>" in admin_html

@@ -127,7 +127,7 @@ is green (ruff check, ruff format check, pytest).
 
 ## 6. Admin settings
 
-- [ ] 6.1 Register the admin-only `NavItem("Admin", "/admin", admins_only=True)` in `main.py`
+- [x] 6.1 Register the admin-only `NavItem("Admin settings", "/admin", admins_only=True)` in `main.py`
   with the page, and add the platform scenario "Admin link for admins only" to
   `tests/test_frame.py` (an admin's navigation has `/admin`, a staff member's doesn't). Write
   `tests/test_admin_page.py`:

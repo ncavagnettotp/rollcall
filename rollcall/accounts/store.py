@@ -7,7 +7,7 @@ stored: only their SHA-256.
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -179,6 +179,40 @@ def choose_own_password(
     )
     record_history(conn, by_account_id=account_id, action="password_chosen", account_id=account_id)
     return True
+
+
+@dataclass(frozen=True)
+class AccountRow:
+    """An account as Admin settings lists it."""
+
+    id: int
+    name: str
+    username: str
+    is_admin: bool
+    active: bool
+    must_change_password: bool
+    last_signed_in_at: datetime | None
+    version: int
+
+
+def list_accounts(conn: psycopg.Connection) -> list[AccountRow]:
+    rows = conn.execute(
+        "SELECT id, name, username, is_admin, active, must_change_password, last_signed_in_at,"
+        " version FROM staff_accounts ORDER BY id"
+    ).fetchall()
+    return [AccountRow(*row) for row in rows]
+
+
+@dataclass(frozen=True)
+class ShopSettings:
+    too_long_months: int
+    version: int
+
+
+def shop_settings(conn: psycopg.Connection) -> ShopSettings:
+    return ShopSettings(
+        *conn.execute("SELECT too_long_months, version FROM shop_settings WHERE id = 1").fetchone()
+    )
 
 
 def start_session(conn: psycopg.Connection, account_id: int) -> str:

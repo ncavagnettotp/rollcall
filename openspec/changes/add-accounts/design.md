@@ -179,7 +179,9 @@ page and the security headers. For each HTTP request:
 6. **The staff member goes on `request.state.staff`.** Signed-in responses get
    `Cache-Control: no-store`.
 
-The admin routes have a `require_admin` dependency that raises 403. `web.FRIENDLY` gets
+Every admin route is on one router, `accounts.admin.router`, whose `require_admin` dependency
+raises 403, so a single route can't be left without it. A test walks the app's routes and checks
+that everything under `/admin` refuses staff. `web.FRIENDLY` gets
 403 "For admins only".
 
 **Alternative considered:** a FastAPI dependency on each router. It was rejected because a
@@ -193,7 +195,8 @@ The database lookups in the middleware go through `run_in_threadpool`, since the
   every context from `request.state.staff`.
 - `NavItem` gains `admins_only: bool = False`. `base.html` skips such items unless
   `signed_in.is_admin`.
-- `main.py` registers `NavItem("Admin", "/admin", admins_only=True)` together with the `/admin`
+- `main.py` registers `NavItem("Admin settings", "/admin", admins_only=True)` (the label the
+  platform spec and the approved mockup use) together with the `/admin`
   page (task 6.1), so the navigation never links to a page that isn't there yet.
 - The gallery keeps passing its own `signed_in` and `nav_items`, which override these.
 
