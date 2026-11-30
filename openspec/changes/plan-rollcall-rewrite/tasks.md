@@ -84,8 +84,11 @@ specs under `openspec/specs/`. Do not start the next task until the previous one
   happy. **Mock up the rest:** only then are the other five pages mocked up in that design and
   signed off one at a time. Later changes wire real data into these templates. Done 2026-11-27:
   archived as `archive/2026-11-27-add-ui-components`; spec in `openspec/specs/ui-components/`.
-- [ ] 5.3 `add-accounts`: first-admin bootstrap, sign-in/out, sessions, admin user management
+- [x] 5.3 `add-accounts`: first-admin bootstrap, sign-in/out, sessions, admin user management
   (create with temporary password, reset, promote/demote, deactivate), last-admin protection.
+  Done 2026-11-30: archived as `archive/2026-11-30-add-accounts`; spec in
+  `openspec/specs/accounts/`, platform spec updated (sign-in start page, name and Sign out in the
+  frame, Admin settings for admins only).
 - [ ] 5.4 `add-customers-and-tire-inventory`: customers as root records; tire sets under them;
   check in / check out with stays kept; list and search; version-checked saves; change history
   with staff name (fold in `audit-history`, or split into `add-audit-history` if the spec exceeds
