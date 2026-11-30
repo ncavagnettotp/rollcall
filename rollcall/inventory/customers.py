@@ -1,16 +1,24 @@
-"""Customer routes: the new customer form (with the "Already a customer?" step) and, in later
-tasks, the customer view, editing, archiving and restoring (design.md decisions 8 and 10).
+"""Customer routes: the new customer form (with the "Already a customer?" step), the customer
+view and, in later tasks, editing, archiving and restoring (design.md decisions 8 and 10).
 """
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from rollcall.accounts import store as account_store
 from rollcall.db import transaction
-from rollcall.inventory import rules, store
-from rollcall.views.customer import CustomerForm, CustomerInput, CustomerPage, PossibleDuplicate
-from rollcall.views.shared import Message
+from rollcall.inventory import pages, rules, store
+from rollcall.inventory.pages import customer_url
+from rollcall.views.customer import (
+    CustomerDetails,
+    CustomerForm,
+    CustomerInput,
+    CustomerPage,
+    PossibleDuplicate,
+)
+from rollcall.views.shared import Action, Message
+from rollcall.views.tire_set import Status
 from rollcall.web import read_form, render, values_need_fixing
 
 CUSTOMERS_URL = "/customers"
@@ -23,10 +31,6 @@ MAX_PHONES = 20
 SAVED = "Customer added. Add their first tire set."
 
 router = APIRouter(prefix=CUSTOMERS_URL)
-
-
-def customer_url(customer_id: int) -> str:
-    return f"{CUSTOMERS_URL}/{customer_id}"
 
 
 def form_page(form: CustomerForm, title: str, messages: tuple[Message, ...] = ()) -> CustomerPage:
@@ -119,3 +123,77 @@ def _save_new(pool, values: rules.CustomerValues, staff, seen_duplicates: bool):
         customer_id = store.insert_customer(conn, values, by=staff.account_id)
         account_store.set_flash(conn, staff.session_token, [{"text": SAVED, "kind": "success"}])
         return customer_id, []
+
+
+# --- the customer view --------------------------------------------------------------------------
+
+
+@router.get("/{customer_id:int}")
+async def customer_view(request: Request, customer_id: int):
+    staff = request.state.staff
+    shop_timezone = request.app.state.settings.shop_timezone.key
+    found = await run_in_threadpool(
+        _read_view, request.app.state.pool, customer_id, shop_timezone, staff.session_token
+    )
+    if found is None:
+        raise HTTPException(404)
+    customer, sets, history, waiting = found
+    page = view_page(customer, sets, history, tuple(Message(m["text"], m["kind"]) for m in waiting))
+    return render(request, TEMPLATE, {"page": page})
+
+
+def _read_view(pool, customer_id: int, shop_timezone: str, token: str):
+    with pool.connection() as conn:
+        customer = store.read_customer(conn, customer_id, shop_timezone)
+        if customer is None:
+            return None
+        return (
+            customer,
+            store.customer_sets(conn, customer_id, shop_timezone),
+            store.customer_history(conn, customer_id),
+            account_store.take_flash(conn, token),
+        )
+
+
+def view_page(
+    customer: store.CustomerRow,
+    sets: list[store.SetRow],
+    history: list[store.HistoryRow],
+    messages: tuple[Message, ...],
+) -> CustomerPage:
+    """In the shop longest in first; out most recently out first; archived most recently
+    archived first. Archived customers can only be restored."""
+    url = customer_url(customer.id)
+    archived = customer.archived_on is not None
+    summaries = [
+        (row, pages.set_summary(row, customer_archived=archived, back=url)) for row in sets
+    ]
+
+    def group(status: Status, newest_first: bool):
+        rows = [(row, summary) for row, summary in summaries if summary.status is status]
+        rows.sort(key=lambda pair: (pair[1].since, pair[0].id), reverse=newest_first)
+        return tuple(summary for _, summary in rows)
+
+    in_shop = group(Status.IN_SHOP, newest_first=False)
+    add_set_url = None if archived else f"{url}/sets/new"
+    if archived:
+        actions = (Action("Restore", f"{url}/restore", post=True, kind="secondary"),)
+    else:
+        actions = (
+            Action("Add tire set", add_set_url),
+            Action("Edit", f"{url}/edit", kind="secondary"),
+        )
+        if not in_shop:
+            actions += (Action("Archive", f"{url}/archive", post=True, kind="quiet"),)
+    return CustomerPage(
+        title=customer.name,
+        archived_on=customer.archived_on,
+        details=CustomerDetails(customer.phones, customer.email, customer.notes),
+        in_shop=in_shop,
+        out=group(Status.OUT, newest_first=True),
+        archived_sets=group(Status.ARCHIVED, newest_first=True),
+        history=tuple(pages.change(row) for row in history),
+        actions=actions,
+        add_set_url=add_set_url,
+        messages=messages,
+    )

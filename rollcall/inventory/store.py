@@ -6,6 +6,7 @@ saved together or not at all.
 """
 
 from dataclasses import dataclass
+from datetime import date, datetime
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -147,3 +148,111 @@ def start_stay(
         action="checked_in",
         detail=detail,
     )
+
+
+# --- reading ------------------------------------------------------------------------------------
+
+# Every id in the tables is a bigint; anything larger can't exist (and would be a query error).
+LARGEST_ID = 2**63 - 1
+
+
+def shop_today(conn: psycopg.Connection, shop_timezone: str) -> date:
+    return conn.execute("SELECT (now() AT TIME ZONE %s)::date", (shop_timezone,)).fetchone()[0]
+
+
+@dataclass(frozen=True)
+class CustomerRow:
+    id: int
+    first_name: str
+    last_name: str
+    phones: tuple[str, ...]
+    email: str | None
+    notes: str | None
+    archived_on: date | None  # in the shop's time zone
+    version: int
+
+    @property
+    def name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+
+def read_customer(conn: psycopg.Connection, customer_id: int, shop_timezone: str):
+    """The customer, or None when there is no such customer."""
+    if not 0 < customer_id <= LARGEST_ID:
+        return None
+    row = conn.execute(
+        "SELECT id, first_name, last_name, phones, email, notes,"
+        " (archived_at AT TIME ZONE %s)::date, version FROM customers WHERE id = %s",
+        (shop_timezone, customer_id),
+    ).fetchone()
+    if row is None:
+        return None
+    id, first_name, last_name, phones, email, notes, archived_on, version = row
+    return CustomerRow(id, first_name, last_name, tuple(phones), email, notes, archived_on, version)
+
+
+@dataclass(frozen=True)
+class SetRow:
+    """A tire set as lists show it: its name parts, where it is and since when."""
+
+    id: int
+    customer_id: int
+    front_size: str
+    rear_size: str | None
+    brand_model: str | None
+    vehicle: str | None
+    archived_on: date | None  # in the shop's time zone
+    checked_in_on: date | None  # the open stay's, while in the shop
+    ro_number: str | None  # the open stay's
+    location: str | None  # the open stay's
+    last_checked_out_on: date | None
+    in_too_long: bool  # in the shop longer than the shop's "in too long" setting
+
+
+# The sets' list columns. "In too long": in the shop, and checked in before the same day
+# too_long_months ago (shop today 11/18/2026 with 6 months: 5/17 is in too long, 5/18 not).
+SET_ROWS = """
+SELECT s.id, s.customer_id, s.front_size, s.rear_size, s.brand_model, s.vehicle,
+       (s.archived_at AT TIME ZONE %(tz)s)::date,
+       o.checked_in_on, o.ro_number, o.location,
+       (SELECT max(checked_out_on) FROM stays past WHERE past.tire_set_id = s.id),
+       coalesce(o.checked_in_on < (now() AT TIME ZONE %(tz)s)::date
+                                  - make_interval(months => settings.too_long_months), false)
+FROM tire_sets s
+LEFT JOIN stays o ON o.tire_set_id = s.id AND o.checked_out_on IS NULL
+CROSS JOIN shop_settings settings
+"""
+
+
+def customer_sets(conn: psycopg.Connection, customer_id: int, shop_timezone: str) -> list[SetRow]:
+    rows = conn.execute(
+        SET_ROWS + " WHERE s.customer_id = %(customer)s ORDER BY s.id",
+        {"tz": shop_timezone, "customer": customer_id},
+    ).fetchall()
+    return [SetRow(*row) for row in rows]
+
+
+@dataclass(frozen=True)
+class HistoryRow:
+    at: datetime
+    by: str  # the staff member's name
+    action: str
+    detail: dict
+    tire_set_id: int | None
+    front_size: str | None  # the set's name parts as they are now, for its link
+    rear_size: str | None
+    brand_model: str | None
+
+
+def customer_history(conn: psycopg.Connection, customer_id: int) -> list[HistoryRow]:
+    """The customer's and their sets' history, newest first (rows saved together: last first)."""
+    rows = conn.execute(
+        "SELECT h.at, a.name, h.action, h.detail, h.tire_set_id,"
+        "       t.front_size, t.rear_size, t.brand_model"
+        " FROM inventory_history h"
+        " JOIN staff_accounts a ON a.id = h.by_account_id"
+        " LEFT JOIN tire_sets t ON t.id = h.tire_set_id"
+        " WHERE h.customer_id = %s ORDER BY h.at DESC, h.id DESC",
+        (customer_id,),
+    ).fetchall()
+    return [HistoryRow(*row) for row in rows]

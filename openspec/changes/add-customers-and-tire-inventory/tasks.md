@@ -58,7 +58,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
     person without waiting; both are kept, each with its history row, and the next try shows both.
   - Verify: the tests fail. Then implement `store` (customers), `customers.py` (new and create)
     and verify they pass.
-- [ ] 2.3 Write `tests/test_customer_view.py` and `tests/test_history_wording.py`:
+- [x] 2.3 Write `tests/test_customer_view.py` and `tests/test_history_wording.py`:
   - **The groups:** the view lists in the shop (longest in first), out (most recently out first)
     and archived (most recently archived first), with the right button on each.
   - **No sets:** shows "No tire sets yet."
