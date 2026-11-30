@@ -199,7 +199,7 @@ is green (ruff check, ruff format check, pytest).
 
 ## 7. Running stack
 
-- [ ] 7.1 Rebuild and start the stack (`docker compose down -v && docker compose up -d --build
+- [x] 7.1 Rebuild and start the stack (`docker compose down -v && docker compose up -d --build
   --wait`). In a browser:
   - set up the first admin
   - make a staff account and an admin account
