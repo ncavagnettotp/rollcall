@@ -220,13 +220,13 @@ is green (ruff check, ruff format check, pytest).
 - [ ] 8.1 Owner sign-off:
   1. Run `docker compose down -v` (this wipes the test data), then `docker compose up -d --build`.
   2. Open http://localhost:8080. You should see "Set up Rollcall". Make yourself the first admin.
-     You land on the start page with your name and Sign out at the top, and an Admin link.
+     You land on the start page with your name and Sign out at the top, and an Admin settings link.
   3. Open Admin settings and press New staff account. Make one for a made-up person. Write down
      the temporary password shown, then reload: it is gone.
   4. In a private window, sign in as that person with the temporary password. You are asked to
      choose a new password. Try a short one first to see the message, then save a good one.
   5. Back in your window, press Make admin on them, then Make staff again. In their window, the
-     Admin link appears and disappears on the next click.
+     Admin settings link appears and disappears on the next click.
   6. Press Turn off on them. In their window, click anything: they are signed out and told why.
      Try signing in as them: refused.
   7. Turn them back on, then press Reset password. Their old password no longer works; the new
