@@ -6,6 +6,7 @@ fresh install; signing out from any gallery page leads to the signed-out state.
 
 from dataclasses import replace
 
+from rollcall.accounts.sign_in import TURNED_OFF, WRONG
 from rollcall.mockups.urls import page_url
 from rollcall.views.shared import Message
 from rollcall.views.sign_in import (
@@ -17,7 +18,6 @@ from rollcall.views.sign_in import (
 )
 
 DASHBOARD = page_url("dashboard", "busy")
-WRONG = "That username and password don't match. Check both and try again."
 TOO_SHORT = "Use at least 12 characters; this one has 8."
 
 
@@ -45,11 +45,7 @@ def deactivated() -> dict:
     return {
         "page": _sign_in(
             username="kpike",
-            error=Message(
-                "This account is turned off, so it can't sign in. An admin can turn it back on "
-                "in Admin settings.",
-                "error",
-            ),
+            error=Message(TURNED_OFF, "error"),
         )
     }
 

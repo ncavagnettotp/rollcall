@@ -138,7 +138,10 @@ These actions end all of an account's sessions in the same transaction:
 An ended row is kept until its browser next asks for a page. The middleware then deletes the row,
 clears the cookie and shows the matching message.
 
-Old failure rows are deleted on each successful sign-in. Ended session rows whose browser never
+Signing in from a browser that still holds a session ends that old session first. A temporary
+password leads straight to `/password`, whatever page was asked for.
+
+Old failure rows (over a day) are deleted on each successful sign-in. Ended session rows whose browser never
 comes back are deleted on sign-in once they are 400 days old, since that browser has dropped the
 cookie by then.
 
@@ -199,6 +202,9 @@ The database lookups in the middleware go through `run_in_threadpool`, since the
 Each failed sign-in inserts a `sign_in_failures` row keyed by the lowercase username as typed,
 whether or not the username exists. Before checking a password, Rollcall counts that username's
 rows from the last 15 minutes: 10 or more means refuse. A good sign-in deletes the username's rows.
+A refused try is not counted, so more tries during the wait don't make it longer: it ends as soon
+as fewer than 10 of the failures are under 15 minutes old (15 minutes after the first of ten
+quick tries). The right password on a turned-off account is not a failure.
 
 **Alternatives considered:**
 - **Locking the account:** a coworker could keep someone else locked out.
@@ -210,7 +216,9 @@ rows from the last 15 minutes: 10 or more means refuse. A good sign-in deletes t
 Every write is one `db.transaction()`. The locks:
 
 - **First-admin setup:** `pg_advisory_xact_lock(<setup key>)`, then `SELECT count(*)`. A second
-  setup finds one account and gets the "just set up by someone else" result.
+  setup finds one account and gets the "just set up by someone else" result: the sign-in page,
+  shown in place with status 409, because a redirect would lose the message. The password is
+  hashed before the lock, so the lock is held only for the inserts.
 - **Account actions** (reset, make admin, make staff, turn off, turn on): `SELECT … FOR UPDATE`
   on the target row, and the version posted from the page must match `version`. A mismatch
   answers with the "changed by <name> at <time>" message, using `changed_by` and `changed_at`.

@@ -99,6 +99,25 @@ def client(settings):
         yield test_client
 
 
+@pytest.fixture
+def fresh_install(tmp_path):
+    """A browser on Rollcall started with its own empty database: no staff accounts yet."""
+    from fastapi.testclient import TestClient
+
+    from rollcall.config import load_settings
+    from rollcall.main import create_app
+
+    with throwaway_database() as url:
+        env = {
+            "DATABASE_URL": url,
+            "SECRET_KEY": "test-secret-" + "x" * 32,
+            "SHOP_TIMEZONE": "America/Chicago",
+            "DATA_DIR": str(tmp_path / "data"),
+        }
+        with TestClient(create_app(load_settings(env)), headers=ORIGIN) as browser:
+            yield browser
+
+
 # --- staff accounts ---------------------------------------------------------------------------
 
 TEST_PASSWORD = "test-password-not-real"  # every test account's password unless given another

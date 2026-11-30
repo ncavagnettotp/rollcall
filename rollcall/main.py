@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from rollcall import health, web
+from rollcall.accounts import sign_in
 from rollcall.accounts.sessions import RequireStaff
 from rollcall.config import ConfigError, Settings, load_settings
 from rollcall.db import create_pool
@@ -76,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(web.SecurityHeaders)  # outer: headers on every response, errors too
     app.mount("/static", StaticFiles(directory=web.STATIC_DIR), name="static")
     app.include_router(health.router)
+    app.include_router(sign_in.router)
     app.include_router(start.router)
     app.include_router(theme.router)
     if settings.mockups:

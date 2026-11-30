@@ -7,8 +7,10 @@ stored: only their SHA-256.
 import hashlib
 import secrets
 from dataclasses import dataclass
+from datetime import timedelta
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 
 def new_token() -> str:
@@ -57,6 +59,100 @@ def insert_account(
         " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
         (name, username, password_hash, is_admin, must_change_password, changed_by),
     ).fetchone()[0]
+
+
+# The advisory lock that lets only one first-admin setup run at a time ("Setu").
+SETUP_LOCK_KEY = 0x53657475
+
+
+def make_first_admin(
+    conn: psycopg.Connection, *, name: str, username: str, password_hash: str
+) -> int | None:
+    """Add the first account, as an admin, and record it in history. Returns its id, or None
+    when an account already exists (someone else set up first). Run inside a transaction: the
+    lock is held until it ends, so two setups at once make one account."""
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (SETUP_LOCK_KEY,))
+    if any_accounts(conn):
+        return None
+    account_id = insert_account(
+        conn,
+        name=name,
+        username=username,
+        password_hash=password_hash,
+        is_admin=True,
+        must_change_password=False,
+        changed_by=None,
+    )
+    record_history(conn, by_account_id=account_id, action="first_admin", account_id=account_id)
+    return account_id
+
+
+def record_history(
+    conn: psycopg.Connection,
+    *,
+    by_account_id: int,
+    action: str,
+    account_id: int | None = None,
+    detail: dict | None = None,
+) -> None:
+    """Add a row to admin_history, which can only grow."""
+    conn.execute(
+        "INSERT INTO admin_history (by_account_id, account_id, action, detail)"
+        " VALUES (%s, %s, %s, %s)",
+        (by_account_id, account_id, action, Jsonb(detail or {})),
+    )
+
+
+@dataclass(frozen=True)
+class SignInAccount:
+    """What signing in needs to know about the account with a username."""
+
+    id: int
+    password_hash: str
+    active: bool
+    must_change_password: bool
+
+
+def find_account_by_username(conn: psycopg.Connection, username: str) -> SignInAccount | None:
+    row = conn.execute(
+        "SELECT id, password_hash, active, must_change_password FROM staff_accounts"
+        " WHERE username = %s",
+        (username,),
+    ).fetchone()
+    return SignInAccount(*row) if row else None
+
+
+def recent_failures(conn: psycopg.Connection, username: str, window: timedelta) -> int:
+    """How many failed sign-ins for this username in the last `window`."""
+    return conn.execute(
+        "SELECT count(*) FROM sign_in_failures WHERE username = %s AND at > now() - %s",
+        (username, window),
+    ).fetchone()[0]
+
+
+def record_failure(conn: psycopg.Connection, username: str) -> None:
+    conn.execute("INSERT INTO sign_in_failures (username) VALUES (%s)", (username,))
+
+
+def record_sign_in(
+    conn: psycopg.Connection, account_id: int, username: str, new_hash: str | None
+) -> None:
+    """A good sign-in: note the time, store an upgraded hash if there is one, and clear the
+    username's failures. Also tidies up rows nobody will come back for: failures older than a
+    day, and ended sessions whose browser has dropped the cookie by now."""
+    conn.execute(
+        "UPDATE staff_accounts SET last_signed_in_at = now(),"
+        " password_hash = coalesce(%s, password_hash) WHERE id = %s",
+        (new_hash, account_id),
+    )
+    conn.execute(
+        "DELETE FROM sign_in_failures WHERE username = %s OR at < now() - interval '1 day'",
+        (username,),
+    )
+    conn.execute(
+        "DELETE FROM sessions WHERE ended_reason IS NOT NULL"
+        " AND created_at < now() - interval '400 days'"
+    )
 
 
 def start_session(conn: psycopg.Connection, account_id: int) -> str:

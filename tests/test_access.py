@@ -1,8 +1,8 @@
 """Who may open what (accounts spec: Pages need a signed-in staff account, Sessions and signing
 out, Temporary password replaced at first sign-in; add-accounts design.md decisions 5 and 6).
 
-Sign-in, setup, sign-out and the new-password page come in later tasks; until then their
-addresses answer 404, and these tests check only that the access rules let them through.
+The new-password page comes in a later task; until then its address answers 404, and these
+tests check only that the access rules let it through.
 """
 
 from urllib.parse import parse_qs, urlsplit
@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from rollcall.accounts import sessions
 from rollcall.config import load_settings
 from rollcall.main import create_app
-from tests.conftest import ORIGIN, throwaway_database
+from tests.conftest import ORIGIN
 
 FOUR_HUNDRED_DAYS = 400 * 24 * 60 * 60
 
@@ -54,16 +54,6 @@ def session_cookie_header(response) -> str:
 
 
 # --- a fresh install --------------------------------------------------------------------------
-
-
-@pytest.fixture
-def fresh_install(tmp_path):
-    """Rollcall started on its own empty database: no staff accounts yet."""
-    with (
-        throwaway_database() as url,
-        TestClient(create_app(app_settings(url, tmp_path)), headers=ORIGIN) as browser,
-    ):
-        yield browser
 
 
 @pytest.mark.parametrize("path", ["/", "/admin", "/anything"])
@@ -341,8 +331,9 @@ def test_with_a_temporary_password_one_can_still_choose_it_or_sign_out(
     jordan_browser, method, path
 ):
     response = getattr(jordan_browser, method)(path, follow_redirects=False)
-    assert response.headers.get("location") != "/password"
-    assert not response.headers.get("location", "").startswith("/sign-in?")
+    sent_to = response.headers.get("location", "")
+    assert sent_to != "/password"
+    assert "next=" not in sent_to  # the access check's sign-in redirect always carries next
 
 
 def test_database_errors_in_the_access_check_get_the_error_page(

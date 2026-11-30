@@ -74,7 +74,7 @@ is green (ruff check, ruff format check, pytest).
 
 ## 3. First admin
 
-- [ ] 3.1 Write `tests/test_setup.py`:
+- [x] 3.1 Write `tests/test_setup.py`:
   - a fresh install shows the "Set up Rollcall" form
   - valid details make an admin, sign them in and lead to `/`
   - field errors re-render with status 422 and the mockup's messages, with the password fields empty
@@ -87,7 +87,7 @@ is green (ruff check, ruff format check, pytest).
 
 ## 4. Sign in and sign out
 
-- [ ] 4.1 Write `tests/test_sign_in.py`:
+- [x] 4.1 Write `tests/test_sign_in.py`:
   - **A right sign-in:** sets the cookie, records `last_signed_in_at` and leads to `next` or `/`.
   - **Usernames:** `Marcus.O` signs in as `marcus.o`.
   - **`next` addresses:** `//example.com` and `https://example.com` lead to `/`.

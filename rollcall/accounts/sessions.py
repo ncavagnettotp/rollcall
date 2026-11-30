@@ -120,7 +120,7 @@ class RequireStaff:
             return
 
         pool = request.app.state.pool
-        if not await self._accounts_exist(request.app.state, pool):
+        if not await accounts_exist(request):
             await go_to(request, "/setup")(scope, receive, send)
             return
 
@@ -174,12 +174,14 @@ class RequireStaff:
 
         await self.app(scope, receive, send_signed_in)
 
-    @staticmethod
-    async def _accounts_exist(state, pool) -> bool:
-        """Accounts are never deleted, so once one exists the answer is kept."""
-        if not getattr(state, "accounts_exist", False):
-            state.accounts_exist = await run_in_threadpool(_any_accounts, pool)
-        return state.accounts_exist
+
+async def accounts_exist(request: Request) -> bool:
+    """Whether any staff account exists. Accounts are never deleted, so once one exists the
+    answer is kept for the life of the app."""
+    state = request.app.state
+    if not getattr(state, "accounts_exist", False):
+        state.accounts_exist = await run_in_threadpool(_any_accounts, state.pool)
+    return state.accounts_exist
 
 
 def _any_accounts(pool) -> bool:
