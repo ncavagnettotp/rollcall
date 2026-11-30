@@ -1,4 +1,4 @@
-"""Tire set routes: adding a set (checked in as it is saved) and, in later tasks, the set page,
+"""Tire set routes: adding a set (checked in as it is saved), the set page and, in later tasks,
 editing, checking in and out, archiving and restoring (design.md decisions 5, 8, 9 and 10).
 """
 
@@ -8,14 +8,19 @@ from starlette.concurrency import run_in_threadpool
 
 from rollcall.accounts import store as account_store
 from rollcall.db import transaction
-from rollcall.inventory import rules, store
+from rollcall.inventory import pages, rules, store
 from rollcall.inventory.customers import archived_message
 from rollcall.inventory.pages import customer_url, set_url
-from rollcall.views.shared import Message
+from rollcall.views.shared import Action, Message
 from rollcall.views.tire_set import (
+    Accessories,
     CheckInInput,
     Choice,
     CustomerSummary,
+    Season,
+    Status,
+    Stay,
+    TireSetDetails,
     TireSetForm,
     TireSetInput,
     TireSetPage,
@@ -159,3 +164,100 @@ def _save_new_set(request: Request, customer_id: int, values, stay) -> RedirectR
         tire_set_id = store.insert_tire_set(conn, customer_id, values, stay, by=staff.account_id)
         account_store.set_flash(conn, staff.session_token, [checked_in_message(stay)])
     return RedirectResponse(set_url(tire_set_id), status_code=303)
+
+
+# --- the set page -------------------------------------------------------------------------------
+
+
+@router.get("/sets/{tire_set_id:int}")
+async def tire_set_page(request: Request, tire_set_id: int):
+    shop_timezone = request.app.state.settings.shop_timezone.key
+    found = await run_in_threadpool(
+        _read_page,
+        request.app.state.pool,
+        tire_set_id,
+        shop_timezone,
+        request.state.staff.session_token,
+    )
+    if found is None:
+        raise HTTPException(404)
+    tire_set, customer, stays, waiting = found
+    messages = tuple(Message(m["text"], m["kind"]) for m in waiting)
+    return render(request, TEMPLATE, {"page": set_page(tire_set, customer, stays, messages)})
+
+
+def _read_page(pool, tire_set_id: int, shop_timezone: str, token: str):
+    with pool.connection() as conn:
+        tire_set = store.read_tire_set(conn, tire_set_id, shop_timezone)
+        if tire_set is None:
+            return None
+        customer = store.read_customer(conn, tire_set.summary.customer_id, shop_timezone)
+        stays = store.stays(conn, tire_set_id)
+        return tire_set, customer, stays, account_store.take_flash(conn, token)
+
+
+def details(values: rules.TireSetValues) -> TireSetDetails:
+    return TireSetDetails(
+        sizes=tuple(size for size in (values.front_size, values.rear_size) if size),
+        brand_model=values.brand_model or "–",
+        on_wheels=values.on_wheels,
+        wheel_description=values.wheel_description,
+        season=Season(values.season) if values.season else None,
+        accessories=Accessories(
+            Choice(values.lug_nuts),
+            Choice(values.center_caps),
+            Choice(values.centering_rings),
+            Choice(values.tpms_sensors),
+        ),
+        vehicle=values.vehicle,
+        vin=values.vin,
+        plate=values.plate,
+        notes=values.notes,
+    )
+
+
+def stay(row: store.StayRow) -> Stay:
+    return Stay(row.checked_in_on, row.ro_number, row.location, row.checked_out_on, None)
+
+
+def set_actions(tire_set_id: int, status: Status) -> tuple[Action, ...]:
+    """In the shop: Check out and Edit; out: Check in, Edit and Archive; archived: Restore."""
+    url = set_url(tire_set_id)
+    edit = Action("Edit", f"{url}/edit", kind="secondary")
+    if status is Status.IN_SHOP:
+        back = (("back", url),)
+        return (Action("Check out", f"{url}/check-out", post=True, fields=back), edit)
+    if status is Status.OUT:
+        archive = Action("Archive", f"{url}/archive", post=True, kind="quiet")
+        return (Action("Check in", f"{url}/check-in"), edit, archive)
+    return (Action("Restore", f"{url}/restore", post=True, kind="secondary"),)
+
+
+def set_page(
+    tire_set: store.TireSetRow,
+    customer: store.CustomerRow,
+    stays: list[store.StayRow],
+    messages: tuple[Message, ...],
+) -> TireSetPage:
+    """No buttons while the customer is archived: the set can't be used until they are
+    restored."""
+    summary = tire_set.summary
+    status = pages.status_of(summary)
+    actions = set_actions(summary.id, status)
+    if customer.archived_on is not None:
+        actions = ()
+        note = f"{customer.name} is archived. Restore the customer to use this set."
+        messages += (Message(note, "error"),)
+    current = [row for row in stays if row.checked_out_on is None]
+    return TireSetPage(
+        title=pages.set_title(summary.front_size, summary.rear_size, summary.brand_model),
+        customer=customer_summary(customer),
+        status=status,
+        in_too_long=summary.in_too_long,
+        archived_on=summary.archived_on,
+        details=details(tire_set.values),
+        current_stay=stay(current[0]) if current else None,
+        past_stays=tuple(stay(row) for row in stays if row.checked_out_on is not None),
+        actions=actions,
+        messages=messages,
+    )

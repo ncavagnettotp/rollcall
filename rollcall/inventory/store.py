@@ -211,17 +211,20 @@ class SetRow:
 
 # The sets' list columns. "In too long": in the shop, and checked in before the same day
 # too_long_months ago (shop today 11/18/2026 with 6 months: 5/17 is in too long, 5/18 not).
-SET_ROWS = """
-SELECT s.id, s.customer_id, s.front_size, s.rear_size, s.brand_model, s.vehicle,
+SET_COLUMNS = """
+       s.id, s.customer_id, s.front_size, s.rear_size, s.brand_model, s.vehicle,
        (s.archived_at AT TIME ZONE %(tz)s)::date,
        o.checked_in_on, o.ro_number, o.location,
        (SELECT max(checked_out_on) FROM stays past WHERE past.tire_set_id = s.id),
        coalesce(o.checked_in_on < (now() AT TIME ZONE %(tz)s)::date
                                   - make_interval(months => settings.too_long_months), false)
+"""
+SET_FROM = """
 FROM tire_sets s
 LEFT JOIN stays o ON o.tire_set_id = s.id AND o.checked_out_on IS NULL
 CROSS JOIN shop_settings settings
 """
+SET_ROWS = "SELECT" + SET_COLUMNS + SET_FROM
 
 
 def customer_sets(conn: psycopg.Connection, customer_id: int, shop_timezone: str) -> list[SetRow]:
@@ -384,3 +387,48 @@ def last_change(
         (customer_id, action, tire_set_id),
     ).fetchone()
     return LastChange(*row) if row else None
+
+
+# --- reading one tire set -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class TireSetRow:
+    """Everything the tire set page shows about the set."""
+
+    summary: SetRow  # name parts, status, where it is, in too long
+    values: TireSetValues
+    version: int
+
+
+def read_tire_set(conn: psycopg.Connection, tire_set_id: int, shop_timezone: str):
+    """The set, or None when there is no such set."""
+    if not 0 < tire_set_id <= LARGEST_ID:
+        return None
+    row = conn.execute(
+        "SELECT s.front_size, s.rear_size, s.brand_model, s.on_wheels, s.wheel_description,"
+        " s.season, s.lug_nuts, s.center_caps, s.centering_rings, s.tpms_sensors, s.vehicle,"
+        " s.vin, s.plate, s.notes, s.version," + SET_COLUMNS + SET_FROM + " WHERE s.id = %(set)s",
+        {"tz": shop_timezone, "set": tire_set_id},
+    ).fetchone()
+    if row is None:
+        return None
+    return TireSetRow(SetRow(*row[15:]), TireSetValues(*row[:14]), row[14])
+
+
+@dataclass(frozen=True)
+class StayRow:
+    checked_in_on: date
+    ro_number: str | None
+    location: str | None
+    checked_out_on: date | None  # None for the stay in the shop now
+
+
+def stays(conn: psycopg.Connection, tire_set_id: int) -> list[StayRow]:
+    """The set's stays, newest first."""
+    rows = conn.execute(
+        "SELECT checked_in_on, ro_number, location, checked_out_on FROM stays"
+        " WHERE tire_set_id = %s ORDER BY checked_in_on DESC, id DESC",
+        (tire_set_id,),
+    ).fetchall()
+    return [StayRow(*row) for row in rows]

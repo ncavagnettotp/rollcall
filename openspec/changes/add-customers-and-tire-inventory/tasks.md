@@ -106,7 +106,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
     - untouched accessories are stored as unknown
   - **Archived customers:** a POST for an archived customer is refused.
   - Verify: the tests fail. Then implement and verify they pass.
-- [ ] 3.2 Write `tests/test_set_page.py`:
+- [x] 3.2 Write `tests/test_set_page.py`:
   - **The page:** shows the name (one size, staggered, no brand), the badge, the customer with
     phones, the details, the Where card and every stay newest first, with the "N stays" count.
   - **Buttons by status:** in shop, out, archived, and customer archived (no buttons, with the
