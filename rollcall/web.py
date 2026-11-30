@@ -90,6 +90,7 @@ SIGN_OUT_URL = "/sign-out"
 # --- small forms and return addresses ------------------------------------------------------
 
 DEFAULT_FORM_BYTES = 4096
+DEFAULT_FORM_FIELDS = 10
 
 
 def safe_return(address: str) -> str:
@@ -101,9 +102,12 @@ def safe_return(address: str) -> str:
     return address
 
 
-async def read_form(request: Request, max_bytes: int = DEFAULT_FORM_BYTES) -> dict[str, str]:
-    """A small url-encoded form (sign-in, the light/dark switch, admin buttons), refused with 400
-    when it is larger than max_bytes or not valid. Read with the standard library: these forms
+async def read_form(
+    request: Request, max_bytes: int = DEFAULT_FORM_BYTES, max_fields: int = DEFAULT_FORM_FIELDS
+) -> dict[str, str]:
+    """A small url-encoded form (sign-in, the light/dark switch, admin buttons, the customer and
+    tire set forms), refused with 400 when it is larger than max_bytes, has more than max_fields
+    fields or is not valid. Read with the standard library: these forms
     are a few short fields, which doesn't justify a form-parsing dependency."""
     body = bytearray()
     async for chunk in request.stream():
@@ -111,7 +115,7 @@ async def read_form(request: Request, max_bytes: int = DEFAULT_FORM_BYTES) -> di
         if len(body) > max_bytes:
             raise HTTPException(400)
     try:
-        fields = parse_qs(body.decode("utf-8"), keep_blank_values=True, max_num_fields=10)
+        fields = parse_qs(body.decode("utf-8"), keep_blank_values=True, max_num_fields=max_fields)
     except (UnicodeDecodeError, ValueError):
         raise HTTPException(400) from None
     return {name: values[0] for name, values in fields.items()}

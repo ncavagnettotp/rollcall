@@ -251,6 +251,20 @@ def test_read_form_refuses_a_form_over_its_limit():
     }
 
 
+def test_read_form_refuses_more_fields_than_allowed():
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from rollcall.web import read_form
+
+    body = "&".join(f"f{n}=x" for n in range(12)).encode()
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(read_form(form_request(body)))  # 10 by default
+    assert caught.value.status_code == 400
+    assert len(asyncio.run(read_form(form_request(body), max_fields=12))) == 12
+
+
 def test_table_component(env):
     source = '{% from "components/table.html" import table %}{{ table(headers, rows) }}'
     html = render_component(env, source, headers=["Size", "Brand"], rows=[["225/55R17", "Nokian"]])

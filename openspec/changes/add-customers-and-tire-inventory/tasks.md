@@ -38,9 +38,10 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
   - The fixtures moved to 2.2, since they insert through `store`, which 2.2 writes.
   - Verify: new tests in `tests/test_components.py` show the hidden inputs and the choice error,
     and `tests/test_mockups.py` passes unchanged.
-- [ ] 2.2 Add `make_customer`, `make_set`, `stay_rows` and `history_rows` to `tests/conftest.py`
+- [x] 2.2 Add `make_customer`, `make_set`, `stay_rows` and `history_rows` to `tests/conftest.py`
   (inserting through `store`). Write `tests/test_customer_new.py`:
-  - **The form:** `/customers/new` shows the empty form, and Search's New customer leads to it.
+  - **The form:** `/customers/new` shows the empty form (Search's New customer button is checked
+    in 5.2, with the Search page).
   - **Saving:**
     - a valid save leads to the customer view with "Customer added. Add their first tire set."
     - the customer has exactly the cleaned values
@@ -53,7 +54,8 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
       customer?" card, saves nothing and says "Save as a new customer"
     - archived customers are included
     - saving with `duplicates_seen` saves a second customer
-  - **Two threads** saving the same new customer at once both succeed, with two history rows.
+  - **Two staff at once:** while one save is still in its transaction, the other saves the same
+    person without waiting; both are kept, each with its history row, and the next try shows both.
   - Verify: the tests fail. Then implement `store` (customers), `customers.py` (new and create)
     and verify they pass.
 - [ ] 2.3 Write `tests/test_customer_view.py` and `tests/test_history_wording.py`:
@@ -182,6 +184,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
   - **Archived:** shows archived customers and archived sets with its note.
   - **The archived link:** shows only when the search finds nothing but archived records.
   - **Paging:** 45 customers give pages 1–20, 21–40 and 41–45 with the right counts and links.
+  - **New customer** on Search opens `/customers/new`.
   - **Navigation:** has Search, and the frame tests' "no dead links" check passes for staff and
     admin.
   - Verify: the tests fail. Then implement and verify they pass.

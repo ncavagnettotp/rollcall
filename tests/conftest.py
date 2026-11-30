@@ -9,7 +9,7 @@ import os
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import cache
 
 import psycopg
@@ -203,6 +203,124 @@ def signed_in_client(client, new_browser):
         return browser
 
     return sign_in
+
+
+# --- customers and tire sets ------------------------------------------------------------------
+
+
+def unique_phone() -> str:
+    """A phone no other test uses: the test database is shared by the whole session, and the
+    "Already a customer?" check matches on phones."""
+    digits = f"{uuid.uuid4().int % 10**7:07d}"
+    return f"(555) {digits[:3]}-{digits[3:]}"
+
+
+@pytest.fixture
+def fixture_staff(make_account):
+    """The staff member who makes the fixture customers and sets."""
+    return make_account("Fixture Staff")
+
+
+@pytest.fixture
+def make_customer(client, fixture_staff):
+    """make_customer(first_name=..., last_name=..., phones=(...,), email=..., notes=...,
+    by=account_id) saves a customer through inventory.store and returns its id. The name
+    defaults to one no other test uses, the phone to a unique one."""
+    from rollcall.inventory import store
+    from rollcall.inventory.rules import CustomerValues
+
+    def make(
+        first_name: str = "Renata",
+        last_name: str | None = None,
+        phones: tuple[str, ...] | None = None,
+        email: str | None = None,
+        notes: str | None = None,
+        by: int | None = None,
+    ) -> int:
+        values = CustomerValues(
+            first_name,
+            last_name or f"Testcustomer-{uuid.uuid4().hex[:8]}",
+            phones or (unique_phone(),),
+            email,
+            notes,
+        )
+        with transaction(client.app.state.pool) as conn:
+            return store.insert_customer(conn, values, by=by or fixture_staff.id)
+
+    return make
+
+
+@pytest.fixture
+def make_set(client, fixture_staff):
+    """make_set(customer_id, checked_in_on=date, ro_number=..., location=..., by=account_id,
+    **set values) saves a set checked in through inventory.store and returns its id."""
+    from rollcall.inventory import store
+    from rollcall.inventory.rules import StayValues, TireSetValues
+
+    def make(
+        customer_id: int,
+        *,
+        checked_in_on: date | None = None,
+        ro_number: str | None = None,
+        location: str | None = None,
+        by: int | None = None,
+        **values,
+    ) -> int:
+        tire_set = {
+            "front_size": "225/60R17",
+            "rear_size": None,
+            "brand_model": "Bridgestone Alenza",
+            "on_wheels": True,
+            "wheel_description": None,
+            "season": None,
+            "lug_nuts": "unknown",
+            "center_caps": "unknown",
+            "centering_rings": "unknown",
+            "tpms_sensors": "unknown",
+            "vehicle": None,
+            "vin": None,
+            "plate": None,
+            "notes": None,
+        } | values
+        stay = StayValues(checked_in_on or date.today(), ro_number, location)
+        with transaction(client.app.state.pool) as conn:
+            return store.insert_tire_set(
+                conn, customer_id, TireSetValues(**tire_set), stay, by=by or fixture_staff.id
+            )
+
+    return make
+
+
+@pytest.fixture
+def stay_rows(client):
+    """stay_rows(tire_set_id): (checked_in_on, ro_number, location, checked_out_on), oldest
+    first."""
+
+    def read(tire_set_id: int) -> list[tuple]:
+        with client.app.state.pool.connection() as conn:
+            return conn.execute(
+                "SELECT checked_in_on, ro_number, location, checked_out_on FROM stays"
+                " WHERE tire_set_id = %s ORDER BY checked_in_on, id",
+                (tire_set_id,),
+            ).fetchall()
+
+    return read
+
+
+@pytest.fixture
+def history_rows(client):
+    """history_rows(customer_id): (action, by name, tire_set_id, detail), oldest first."""
+
+    def read(customer_id: int) -> list[tuple]:
+        with client.app.state.pool.connection() as conn:
+            return conn.execute(
+                "SELECT h.action, a.name, h.tire_set_id, h.detail FROM inventory_history h"
+                " JOIN staff_accounts a ON a.id = h.by_account_id"
+                " WHERE h.customer_id = %s ORDER BY h.at, h.id",
+                (customer_id,),
+            ).fetchall()
+
+    return read
 
 
 # --- a small shop on its own database, for Admin settings -------------------------------------
