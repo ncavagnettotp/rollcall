@@ -6,7 +6,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
 
 ## 1. Storage and rules
 
-- [ ] 1.1 Write `tests/test_inventory_schema.py` against the migrated test database:
+- [x] 1.1 Write `tests/test_inventory_schema.py` against the migrated test database:
   - `0002_inventory.sql` makes `customers`, `tire_sets`, `stays` and `inventory_history` (design 2)
   - a second open stay for the same set is refused by the unique index; two closed stays and one
     open are allowed
