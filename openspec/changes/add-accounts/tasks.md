@@ -210,7 +210,7 @@ is green (ruff check, ruff format check, pytest).
   - Run `tmp/check_console.py` against `/sign-in`, `/setup` (before setup), `/password`, `/` and
     `/admin` at 360 and 1280 px, light and dark.
   - Verify: everything behaves as in the spec, with 0 console errors and no sideways scroll.
-- [ ] 7.2 Concurrency check on the running stack: two signed-in admin sessions (curl with
+- [x] 7.2 Concurrency check on the running stack: two signed-in admin sessions (curl with
   separate cookie jars and an `Origin` header) post Make staff on each other 20 times in parallel.
   - Verify: `SELECT count(*) FROM staff_accounts WHERE is_admin AND active` is never 0, and
     `docker compose logs app` has no errors.
