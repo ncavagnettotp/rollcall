@@ -3,7 +3,7 @@ view and, in later tasks, editing, archiving and restoring (design.md decisions 
 """
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from rollcall.accounts import store as account_store
@@ -17,7 +17,7 @@ from rollcall.views.customer import (
     CustomerPage,
     PossibleDuplicate,
 )
-from rollcall.views.shared import Action, Message
+from rollcall.views.shared import Action, Conflict, Message
 from rollcall.views.tire_set import Status
 from rollcall.web import read_form, render, values_need_fixing
 
@@ -197,3 +197,108 @@ def view_page(
         add_set_url=add_set_url,
         messages=messages,
     )
+
+
+# --- editing ------------------------------------------------------------------------------------
+
+
+def archived_message(name: str) -> dict:
+    return {"text": f"{name} is archived. Restore the customer first.", "kind": "error"}
+
+
+def edit_form(customer_id: int, values: CustomerInput, version: int, **changes) -> CustomerForm:
+    url = customer_url(customer_id)
+    form = {
+        "heading": "Edit customer",
+        "action_url": url,
+        "cancel_url": url,
+        "submit_label": "Save",
+        "values": values,
+        "version": version,
+    }
+    return CustomerForm(**(form | changes))
+
+
+def as_typed(values: rules.CustomerValues) -> CustomerInput:
+    return CustomerInput(
+        values.first_name, values.last_name, values.phones, values.email or "", values.notes or ""
+    )
+
+
+def posted_version(form: dict[str, str]) -> int:
+    """The version the form was opened with. Missing or not a number: not Rollcall's form."""
+    try:
+        return int(form.get("version", ""))
+    except ValueError:
+        raise HTTPException(400) from None
+
+
+@router.get("/{customer_id:int}/edit")
+async def edit_customer(request: Request, customer_id: int):
+    staff = request.state.staff
+    customer = await run_in_threadpool(
+        _lock_or_refuse, request.app.state.pool, customer_id, staff.session_token
+    )
+    if isinstance(customer, Response):
+        return customer
+    form = edit_form(customer.id, as_typed(customer.values), customer.version)
+    return render(request, TEMPLATE, {"page": form_page(form, customer.name)})
+
+
+def _lock_or_refuse(pool, customer_id: int, token: str):
+    """The customer as it is now, or the answer when it can't be edited: 404, or back to the
+    view with the archived message."""
+    with transaction(pool) as conn:
+        customer = store.lock_customer(conn, customer_id)
+        if customer is None:
+            raise HTTPException(404)
+        if customer.archived:
+            account_store.set_flash(conn, token, [archived_message(customer.name)])
+            return RedirectResponse(customer_url(customer.id), status_code=303)
+        return customer
+
+
+@router.post("/{customer_id:int}")
+async def save_customer(request: Request, customer_id: int):
+    form = await read_form(request, max_bytes=FORM_BYTES, max_fields=FORM_FIELDS)
+    version = posted_version(form)
+    typed = typed_customer(form)
+    values, errors = rules.check_customer(typed)
+    staff = request.state.staff
+    if errors:
+        name = await run_in_threadpool(_name_of, request.app.state.pool, customer_id)
+        summary = Message(values_need_fixing(len(errors), "the customer can be saved"), "error")
+        page_form = edit_form(customer_id, typed, version, errors=errors)
+        return render(request, TEMPLATE, {"page": form_page(page_form, name, (summary,))}, 422)
+
+    newer = await run_in_threadpool(
+        _save_edit, request.app.state.pool, customer_id, values, version, staff
+    )
+    if isinstance(newer, Response):
+        return newer
+    conflict = Conflict(newer.changed_by, newer.changed_at, f"{customer_url(customer_id)}/edit")
+    page_form = edit_form(customer_id, typed, newer.version, conflict=conflict)
+    return render(request, TEMPLATE, {"page": form_page(page_form, newer.name)}, 409)
+
+
+def _name_of(pool, customer_id: int) -> str:
+    with pool.connection() as conn:
+        customer = store.read_customer(conn, customer_id, "UTC")
+    if customer is None:
+        raise HTTPException(404)
+    return customer.name
+
+
+def _save_edit(pool, customer_id: int, values: rules.CustomerValues, version: int, staff):
+    """Save, or return the customer as someone else saved it since the form was opened."""
+    with transaction(pool) as conn:
+        customer = store.lock_customer(conn, customer_id)
+        if customer is None:
+            raise HTTPException(404)
+        if customer.archived:
+            account_store.set_flash(conn, staff.session_token, [archived_message(customer.name)])
+        elif customer.version != version:
+            return customer
+        else:
+            store.update_customer(conn, customer, values, by=staff.account_id)
+    return RedirectResponse(customer_url(customer_id), status_code=303)

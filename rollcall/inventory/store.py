@@ -256,3 +256,83 @@ def customer_history(conn: psycopg.Connection, customer_id: int) -> list[History
         (customer_id,),
     ).fetchall()
     return [HistoryRow(*row) for row in rows]
+
+
+# --- changing a customer ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LockedCustomer:
+    """A customer locked until the transaction ends, as it is now."""
+
+    id: int
+    name: str
+    values: CustomerValues
+    archived: bool
+    version: int
+    changed_by: str  # their name
+    changed_at: datetime
+
+
+def lock_customer(conn: psycopg.Connection, customer_id: int) -> LockedCustomer | None:
+    """Lock the customer's row (always before any of their sets' rows: design.md decision 5)."""
+    if not 0 < customer_id <= LARGEST_ID:
+        return None
+    # No join: a row locked after waiting is re-read as the other transaction left it, and a join
+    # would be checked against the old changed_by, dropping the row. The name is looked up after.
+    row = conn.execute(
+        "SELECT c.id, c.first_name, c.last_name, c.phones, c.email, c.notes,"
+        " c.archived_at IS NOT NULL, c.version,"
+        " (SELECT name FROM staff_accounts WHERE id = c.changed_by), c.changed_at"
+        " FROM customers c WHERE c.id = %s FOR UPDATE",
+        (customer_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    id, first, last, phones, email, notes, archived, version, changed_by, changed_at = row
+    values = CustomerValues(first, last, tuple(phones), email, notes)
+    return LockedCustomer(id, f"{first} {last}", values, archived, version, changed_by, changed_at)
+
+
+CUSTOMER_FIELDS = ("first_name", "last_name", "phones", "email", "notes")
+
+
+def update_customer(
+    conn: psycopg.Connection, customer: LockedCustomer, values: CustomerValues, *, by: int
+) -> list[str]:
+    """Save the new values of a locked customer, with one history row per changed field (before
+    and after), and return the changed fields. Nothing changed: nothing saved, version kept."""
+    changed = [
+        field
+        for field in CUSTOMER_FIELDS
+        if getattr(values, field) != getattr(customer.values, field)
+    ]
+    if not changed:
+        return []
+    conn.execute(
+        "UPDATE customers SET first_name = %s, last_name = %s, phones = %s, phone_digits = %s,"
+        " email = %s, notes = %s, version = version + 1, changed_at = now(), changed_by = %s"
+        " WHERE id = %s",
+        (
+            values.first_name,
+            values.last_name,
+            list(values.phones),
+            rules.phone_digits(values.phones),
+            values.email,
+            values.notes,
+            by,
+            customer.id,
+        ),
+    )
+    for field in changed:
+        before, after = getattr(customer.values, field), getattr(values, field)
+        if field == "phones":
+            before, after = list(before), list(after)
+        record_history(
+            conn,
+            by=by,
+            customer_id=customer.id,
+            action="customer_changed",
+            detail={"field": field, "from": before, "to": after},
+        )
+    return changed

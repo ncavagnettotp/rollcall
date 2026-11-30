@@ -163,6 +163,11 @@ row**, with `SELECT … FOR UPDATE`, so two writes on the same customer never de
   `changed_by`. Check-in, check-out, archive and restore raise the set's version, so an edit form
   opened before them is refused with the conflict card (spec: "Checked out while being edited").
   That is needed because the edit form carries the current stay's fields.
+- **Lock queries read only the locked table** (found at task 2.4). A row locked after waiting
+  is re-read as the other transaction left it, but a join is re-checked against the joined row
+  found before the wait. Joining `staff_accounts` on `changed_by` then dropped the customer when
+  someone else had just saved it, and the save answered 404. Names are looked up with a
+  subquery in the select list instead.
 - **The stay index** is the last line of defence: a unique violation on it is turned into the
   "Already checked in" refusal too.
 - **No lock for duplicates.** Two people adding the same customer at the same moment both

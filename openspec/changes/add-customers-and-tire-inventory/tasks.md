@@ -70,7 +70,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
     - a turned-off staff member's lines still show their name
   - Verify: the tests fail. Then implement GET `/customers/{id}` and `history.py`, and verify
     they pass.
-- [ ] 2.4 Write `tests/test_customer_edit.py`:
+- [x] 2.4 Write `tests/test_customer_edit.py`:
   - **Saving:** a save changes the values and adds one `customer_changed` row per changed field,
     with from and to.
   - **An unchanged save:** adds nothing and doesn't raise the version.
