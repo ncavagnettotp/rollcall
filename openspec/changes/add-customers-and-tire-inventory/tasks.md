@@ -17,7 +17,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
   - the same three still raise on `admin_history` after its trigger moves to the shared function
   - Verify: the tests fail. Then write the migration and verify they pass, with
     `tests/test_accounts_schema.py` still green.
-- [ ] 1.2 Write `tests/test_inventory_rules.py` for `rollcall/inventory/rules.py` (design 4):
+- [x] 1.2 Write `tests/test_inventory_rules.py` for `rollcall/inventory/rules.py` (design 4):
   - sizes: every typed form in the "Tire sizes" scenarios gives its standard form; `P225/60R17`,
     `LT265/70R17` and `245/40ZR18` keep their prefix or `ZR`; `22555`, `245`, `abc` and empty give
     `None`; the size digits of a staggered set are both sizes' digits
