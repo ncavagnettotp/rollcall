@@ -142,7 +142,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
   - **A set that is out:** gives "Already checked out by <name> at <time>." and changes nothing.
   - **Two threads pressing Check out at once:** one check-out and one history row. Run 20 rounds.
   - Verify: the tests fail. Then implement and verify they pass.
-- [ ] 4.2 Write `tests/test_check_in.py`:
+- [x] 4.2 Write `tests/test_check_in.py`:
   - **The step:** opens with today's date.
   - **Checking in:**
     - a valid check-in starts a new stay, keeps earlier stays unchanged and adds `checked_in`

@@ -595,3 +595,12 @@ def check_out(conn: psycopg.Connection, tire_set: LockedTireSet, today: date, *,
         action="checked_out",
         detail={"date": today.isoformat()},
     )
+
+
+def check_in(
+    conn: psycopg.Connection, tire_set: LockedTireSet, stay: StayValues, *, by: int
+) -> None:
+    """Start a locked set's new stay, with its history row. The caller has checked it is out;
+    the database refuses a second open stay all the same (UniqueViolation)."""
+    start_stay(conn, tire_set.customer_id, tire_set.id, stay, by=by)
+    _set_changed(conn, tire_set.id, by=by)

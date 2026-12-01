@@ -1,5 +1,5 @@
 """Tire set routes: adding a set (checked in as it is saved), the set page, editing it (with its
-current stay), checking out and, in later tasks, checking in, archiving and restoring
+current stay), checking out, checking in and, in a later task, archiving and restoring
 (design.md decisions 5, 8, 9 and 10).
 """
 
@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from psycopg.errors import UniqueViolation
 from starlette.concurrency import run_in_threadpool
 
 from rollcall.accounts import store as account_store
@@ -17,6 +18,7 @@ from rollcall.inventory.pages import customer_url, set_url
 from rollcall.views.shared import Action, Conflict, Message
 from rollcall.views.tire_set import (
     Accessories,
+    CheckInForm,
     CheckInInput,
     Choice,
     CustomerSummary,
@@ -330,8 +332,11 @@ def _locked(conn, tire_set_id: int, token: str):
     return customer, tire_set
 
 
-async def _edit_page(request: Request, tire_set_id: int, form: TireSetForm, messages=()):
-    """The set page showing the form, as the set is now (its header and title)."""
+async def _page_without_buttons(
+    request: Request, tire_set_id: int, form: TireSetForm | None, messages=()
+):
+    """The set page as the set is now, without its buttons: for the edit form (in place of the
+    details) or the check-in step (in place of the buttons)."""
     shop_timezone = request.app.state.settings.shop_timezone.key
     found = await run_in_threadpool(
         _read_page, request.app.state.pool, tire_set_id, shop_timezone, None
@@ -351,7 +356,9 @@ async def edit_set(request: Request, tire_set_id: int):
     tire_set = found
     check_in = stay_as_typed(tire_set.open_stay.values) if tire_set.open_stay else None
     form = edit_form(tire_set.id, as_typed(tire_set.values), check_in, tire_set.version)
-    return render(request, TEMPLATE, {"page": await _edit_page(request, tire_set_id, form)})
+    return render(
+        request, TEMPLATE, {"page": await _page_without_buttons(request, tire_set_id, form)}
+    )
 
 
 def _open_edit(request: Request, tire_set_id: int):
@@ -373,9 +380,9 @@ async def save_set(request: Request, tire_set_id: int):
     if kind == "errors":
         count = len(page_form.errors)
         summary = Message(values_need_fixing(count, "the set can be saved"), "error")
-        page = await _edit_page(request, tire_set_id, page_form, (summary,))
+        page = await _page_without_buttons(request, tire_set_id, page_form, (summary,))
         return render(request, TEMPLATE, {"page": page}, 422)
-    page = await _edit_page(request, tire_set_id, page_form)
+    page = await _page_without_buttons(request, tire_set_id, page_form)
     return render(request, TEMPLATE, {"page": page}, 409)
 
 
@@ -457,3 +464,100 @@ def _check_out(request: Request, tire_set_id: int, back: str) -> RedirectRespons
             conn, staff.session_token, [{"text": f"Checked out {title}.", "kind": "success"}]
         )
     return RedirectResponse(back, status_code=303)
+
+
+# --- check in -----------------------------------------------------------------------------------
+
+
+def _locked_for_check_in(conn, tire_set_id: int, shop_timezone):
+    """The customer and set, locked in that order, and why they can't be checked in, if so."""
+    customer_id = store.customer_of_set(conn, tire_set_id)
+    if customer_id is None:
+        raise HTTPException(404)
+    customer = store.lock_customer(conn, customer_id)
+    tire_set = store.lock_tire_set(conn, tire_set_id)
+    refusal = None
+    if tire_set.archived:
+        refusal = SET_ARCHIVED
+    elif customer.archived:
+        refusal = archived_message(customer.name)
+    elif tire_set.open_stay is not None:
+        refusal = already(conn, tire_set, "checked_in", "checked in", shop_timezone)
+    return tire_set, refusal
+
+
+def _refused(conn, token: str, tire_set_id: int, refusal: dict) -> RedirectResponse:
+    account_store.set_flash(conn, token, [refusal])
+    return RedirectResponse(set_url(tire_set_id), status_code=303)
+
+
+async def _check_in_page(request: Request, tire_set_id: int, step: CheckInForm, messages=()):
+    """The set page with the Check in step open in place of its buttons."""
+    page = await _page_without_buttons(request, tire_set_id, None, messages)
+    return replace(page, check_in=step)
+
+
+def check_in_step(tire_set_id: int, values: CheckInInput, errors=None) -> CheckInForm:
+    url = set_url(tire_set_id)
+    return CheckInForm(f"{url}/check-in", url, values, errors or {})
+
+
+@router.get("/sets/{tire_set_id:int}/check-in")
+async def check_in_form(request: Request, tire_set_id: int):
+    result = await run_in_threadpool(_open_check_in, request, tire_set_id)
+    if isinstance(result, Response):
+        return result
+    step = check_in_step(tire_set_id, CheckInInput(result.isoformat()))
+    return render(request, TEMPLATE, {"page": await _check_in_page(request, tire_set_id, step)})
+
+
+def _open_check_in(request: Request, tire_set_id: int):
+    """The shop's today, or the answer when the set can't be checked in."""
+    settings = request.app.state.settings
+    with transaction(request.app.state.pool) as conn:
+        _, refusal = _locked_for_check_in(conn, tire_set_id, settings.shop_timezone)
+        if refusal:
+            return _refused(conn, request.state.staff.session_token, tire_set_id, refusal)
+        return store.shop_today(conn, settings.shop_timezone.key)
+
+
+@router.post("/sets/{tire_set_id:int}/check-in")
+async def check_in(request: Request, tire_set_id: int):
+    typed = typed_check_in(await read_form(request))
+    try:
+        result = await run_in_threadpool(_check_in, request, tire_set_id, typed)
+    except UniqueViolation:
+        # The set gained an open stay past the lock: the database's own guard (design.md
+        # decision 5). Answer as for any check-in that came second.
+        result = await run_in_threadpool(_after_second_open_stay, request, tire_set_id)
+    if isinstance(result, Response):
+        return result
+    summary = Message(values_need_fixing(len(result), "the set can be checked in"), "error")
+    step = check_in_step(tire_set_id, typed, result)
+    page = await _check_in_page(request, tire_set_id, step, (summary,))
+    return render(request, TEMPLATE, {"page": page}, 422)
+
+
+def _check_in(request: Request, tire_set_id: int, typed: CheckInInput):
+    """Start a new stay; or return the mistakes; or the answer when it can't be checked in."""
+    staff = request.state.staff
+    settings = request.app.state.settings
+    with transaction(request.app.state.pool) as conn:
+        tire_set, refusal = _locked_for_check_in(conn, tire_set_id, settings.shop_timezone)
+        if refusal:
+            return _refused(conn, staff.session_token, tire_set_id, refusal)
+        today = store.shop_today(conn, settings.shop_timezone.key)
+        stay, errors = rules.check_stay(typed, today, earliest=tire_set.last_checked_out_on)
+        if errors:
+            return errors
+        store.check_in(conn, tire_set, stay, by=staff.account_id)
+        account_store.set_flash(conn, staff.session_token, [checked_in_message(stay)])
+    return RedirectResponse(set_url(tire_set_id), status_code=303)
+
+
+def _after_second_open_stay(request: Request, tire_set_id: int) -> RedirectResponse:
+    settings = request.app.state.settings
+    with transaction(request.app.state.pool) as conn:
+        tire_set = store.lock_tire_set(conn, tire_set_id)
+        refusal = already(conn, tire_set, "checked_in", "checked in", settings.shop_timezone)
+        return _refused(conn, request.state.staff.session_token, tire_set_id, refusal)
