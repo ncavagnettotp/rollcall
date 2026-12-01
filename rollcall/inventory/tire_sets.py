@@ -1,6 +1,6 @@
 """Tire set routes: adding a set (checked in as it is saved), the set page, editing it (with its
-current stay) and, in later tasks, checking in and out, archiving and restoring (design.md
-decisions 5, 8, 9 and 10).
+current stay), checking out and, in later tasks, checking in, archiving and restoring
+(design.md decisions 5, 8, 9 and 10).
 """
 
 from dataclasses import replace
@@ -28,7 +28,7 @@ from rollcall.views.tire_set import (
     TireSetInput,
     TireSetPage,
 )
-from rollcall.web import read_form, render, values_need_fixing
+from rollcall.web import format_shop_time, read_form, render, safe_return, values_need_fixing
 
 TEMPLATE = "pages/tire_set.html"
 FORM_BYTES = 16384  # notes up to 2,000 characters, and room for everything else
@@ -408,3 +408,52 @@ def _save_edit(request: Request, tire_set_id: int, typed, typed_stay, version: i
             return "errors", edit_form(tire_set_id, typed, typed_stay, version, errors=errors)
         store.update_tire_set(conn, tire_set, values, stay, by=staff.account_id)
     return RedirectResponse(set_url(tire_set_id), status_code=303)
+
+
+# --- check out ----------------------------------------------------------------------------------
+
+
+def back_to(form: dict[str, str], tire_set_id: int) -> str:
+    """The page a button was pressed on (its hidden `back` field), if it is inside Rollcall;
+    otherwise the set's page."""
+    back = form.get("back", "")
+    return back if back and safe_return(back) == back else set_url(tire_set_id)
+
+
+def already(conn, tire_set: store.LockedTireSet, action: str, done: str, shop_timezone) -> dict:
+    """ "Already <done> by <name> at <time>.": who did it last, from history."""
+    last = store.last_change(conn, tire_set.customer_id, action, tire_set.id)
+    if last is None:  # never done through Rollcall
+        return {"text": f"This set is already {done}.", "kind": "error"}
+    when = format_shop_time(last.at, shop_timezone)
+    return {"text": f"Already {done} by {last.by} at {when}.", "kind": "error"}
+
+
+@router.post("/sets/{tire_set_id:int}/check-out")
+async def check_out(request: Request, tire_set_id: int):
+    form = await read_form(request)
+    return await run_in_threadpool(_check_out, request, tire_set_id, back_to(form, tire_set_id))
+
+
+def _check_out(request: Request, tire_set_id: int, back: str) -> RedirectResponse:
+    """Check the set out today, back to the page it was pressed on; or, when it is not in the
+    shop (someone was quicker), to the set as it now is with who did it."""
+    staff = request.state.staff
+    settings = request.app.state.settings
+    with transaction(request.app.state.pool) as conn:
+        customer_id = store.customer_of_set(conn, tire_set_id)
+        if customer_id is None:
+            raise HTTPException(404)
+        store.lock_customer(conn, customer_id)
+        tire_set = store.lock_tire_set(conn, tire_set_id)
+        if tire_set.open_stay is None:
+            refusal = already(conn, tire_set, "checked_out", "checked out", settings.shop_timezone)
+            account_store.set_flash(conn, staff.session_token, [refusal])
+            return RedirectResponse(set_url(tire_set_id), status_code=303)
+        today = store.shop_today(conn, settings.shop_timezone.key)
+        store.check_out(conn, tire_set, today, by=staff.account_id)
+        title = pages.set_title(*tire_set.name_parts)
+        account_store.set_flash(
+            conn, staff.session_token, [{"text": f"Checked out {title}.", "kind": "success"}]
+        )
+    return RedirectResponse(back, status_code=303)

@@ -132,7 +132,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
 
 ## 4. Check in, check out, archive
 
-- [ ] 4.1 Write `tests/test_check_out.py`:
+- [x] 4.1 Write `tests/test_check_out.py`:
   - **Checking out:**
     - it closes the open stay with today's date, adds `checked_out` and raises the set's version,
       so an edit form opened before it is refused (the 3.3 scenario, with the real check-out)

@@ -566,3 +566,32 @@ def update_tire_set(
             detail={"field": field, "from": _json(before), "to": _json(after)},
         )
     return [field for field, _, _ in changes]
+
+
+def _set_changed(conn: psycopg.Connection, tire_set_id: int, *, by: int) -> None:
+    """Every change to a set, its stays included, raises its version: an edit form opened before
+    it is then refused (design.md decision 5)."""
+    conn.execute(
+        "UPDATE tire_sets SET version = version + 1, changed_at = now(), changed_by = %s"
+        " WHERE id = %s",
+        (by, tire_set_id),
+    )
+
+
+def check_out(conn: psycopg.Connection, tire_set: LockedTireSet, today: date, *, by: int) -> None:
+    """End a locked set's stay in the shop today, with its history row. The caller has checked
+    it is in the shop."""
+    conn.execute(
+        "UPDATE stays SET checked_out_on = %s, checked_out_at = now(), checked_out_by = %s"
+        " WHERE id = %s",
+        (today, by, tire_set.open_stay.id),
+    )
+    _set_changed(conn, tire_set.id, by=by)
+    record_history(
+        conn,
+        by=by,
+        customer_id=tire_set.customer_id,
+        tire_set_id=tire_set.id,
+        action="checked_out",
+        detail={"date": today.isoformat()},
+    )
