@@ -89,7 +89,7 @@ specs under `openspec/specs/`. Do not start the next task until the previous one
   Done 2026-11-30: archived as `archive/2026-11-30-add-accounts`; spec in
   `openspec/specs/accounts/`, platform spec updated (sign-in start page, name and Sign out in the
   frame, Admin settings for admins only).
-- [ ] 5.4 `add-customers-and-tire-inventory`: customers as root records; tire sets under them;
+- [x] 5.4 `add-customers-and-tire-inventory`: customers as root records; tire sets under them;
   check in / check out with stays kept; list and search; version-checked saves; change history
   with staff name (fold in `audit-history`, or split into `add-audit-history` if the spec exceeds
   roughly ten requirements; record the choice in its proposal).

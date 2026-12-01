@@ -229,7 +229,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
 
 ## 7. What to try (shop owner, in a browser)
 
-- [ ] 7.1 Owner sign-off:
+- [x] 7.1 Owner sign-off:
   1. Run `docker compose up -d --build` and sign in. Open Search: it asks you to type something.
   2. Press New customer and save one with only a first name: the missing values are named. Fix
      them and save. Their page says to add their first tire set.
