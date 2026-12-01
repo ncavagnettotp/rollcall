@@ -212,11 +212,13 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
     <set>." after Check out in results turned up on the next set or customer page instead; fixed,
     with a test in `tests/test_check_out.py`. The only console line is the browser's own note of
     the 422 status when a form comes back with its errors.
-- [ ] 6.2 Concurrency check on the running stack: two signed-in staff sessions (curl with
+- [x] 6.2 Concurrency check on the running stack: two signed-in staff sessions (curl with
   separate cookie jars and an `Origin` header) each press Check out, then Check in, on the same
   set in parallel, 20 rounds.
   - Verify: the set never has two open stays, the answers are one success and one refusal per
     round, there are exactly 40 history rows, and the logs have no errors.
+  - Note: run on the throwaway copy from 6.1. Each won some presses (check out 10 and 10, check
+    in 11 and 9), so the presses really did collide.
 - [ ] 6.3 Search speed: seed a scratch database (not the dev data) with 5,000 invented customers
   and 10,000 sets with about 30,000 stays. Time a name search, a size search, Too long and
   Archived, each on its first and last page.
