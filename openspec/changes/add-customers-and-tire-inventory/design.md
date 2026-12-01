@@ -246,6 +246,9 @@ per set, so even 20 years stays one readable page.
 - **What matched:** "what matched" is worked out in Python for the sets shown: the first field,
   in the order size, brand and model, vehicle, VIN, plate, RO, location, that contains a word
   not found in the name or phones. It is shown as e.g. "size 225/60R17" or "VIN JF2…".
+- **A customer with only archived sets:** found under All by name or phone, they show "No tire
+  sets yet." like a customer with none; their archived sets are on their page and under
+  Archived. The owner chose this wording over naming the archived sets (6.1).
 - **Archived match:** when a non-Archived search finds nothing, one extra count under Archived
   decides whether to show the "Archived customers or sets do" link.
 - **Indexes:** none beyond the keys; `ILIKE '%…%'` scans. Task 6.3 measures this at
