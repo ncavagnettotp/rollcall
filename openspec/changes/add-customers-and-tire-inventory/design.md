@@ -230,7 +230,12 @@ per set, so even 20 years stays one readable page.
   | Archived | archived (all their sets) or with an archived set | archived, or any set of an archived customer |
 
   Under every filter except All, a customer with no listed set is not a result. Under All, a
-  customer found by name with no sets is still a result.
+  customer found by name with no sets is still a result, and so is an archived customer with
+  no sets under Archived (task 5.2: otherwise such a customer could never be found again).
+  Matching itself ignores archiving; the filter alone decides what is shown, so Archived uses
+  the same matching as the others.
+- **Pages out of range:** a page number below 1 or not a number shows page 1; one past the end
+  shows the last page.
 - **Order:** In shop and Too long sort customers by their earliest open-stay date, then sets the
   same way. The other filters sort by last name, first name, id, and sets by name.
 - **Paging:** 20 customers per page by `LIMIT`/`OFFSET`, plus a count of customers and sets

@@ -334,3 +334,214 @@ def test_archived_customers_and_sets_are_not_found_under_all(shop):
     assert found(page) == [customer]
     assert len(listed_sets(page, customer)) == 1
     assert "more set" not in result(page, customer)
+
+
+# --- filters (task 5.2) -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mixed(shop):
+    """One customer (last name: a new word) with a set of each kind, and an archived customer
+    with the same word in their name."""
+    n = word()
+    customer = shop.customer("Renata", f"Mix{n}")
+    sets = {
+        "long_in": shop.tire_set(customer, checked_in_on=date(2026, 1, 10), brand_model="A Long"),
+        "short_in": shop.tire_set(customer, checked_in_on=date(2026, 11, 2), brand_model="B Short"),
+        "out": shop.tire_set(customer, checked_in_on=date(2025, 11, 1), brand_model="C Out"),
+        "archived": shop.tire_set(customer, checked_in_on=date(2024, 11, 1), brand_model="D Old"),
+    }
+    shop.check_out(sets["out"])
+    shop.check_out(sets["archived"])
+    shop.archive_set(sets["archived"])
+    gone = shop.customer("Archie", f"Mix{n}")
+    gone_set = shop.tire_set(gone, checked_in_on=date(2024, 11, 1), brand_model="E Gone")
+    shop.check_out(gone_set)
+    shop.archive_customer(gone)
+    return n, customer, sets, gone, gone_set
+
+
+@pytest.mark.parametrize(
+    ("choice", "listed", "note"),
+    [
+        ("all", ["long_in", "short_in", "out"], None),
+        ("in_shop", ["long_in", "short_in"], "Sets in the shop now. Longest first."),
+        ("out", ["out"], None),
+        (
+            "too_long",
+            ["long_in"],
+            "In the shop longer than 6 months (set in Admin settings). Longest first.",
+        ),
+    ],
+)
+def test_each_filter_lists_its_sets_and_keeps_the_query(shop, mixed, choice, listed, note):
+    n, customer, sets, gone, _ = mixed
+    page = shop.search(f"mix{n}", filter=choice)
+    assert found(page) == [customer]  # the archived customer only under Archived
+    assert listed_sets(page, customer) == [sets[name] for name in listed]
+    assert f'name="q" type="search" value="mix{n}"' in page
+    assert f'<input type="hidden" name="filter" value="{choice}">' in page
+    assert f'href="/search?q=mix{n}&amp;filter={choice}" aria-current="page"' in response_html(
+        shop, f"mix{n}", choice
+    )
+    if note:
+        assert note in page
+
+
+def response_html(shop, query, choice) -> str:
+    """The page as sent (not unescaped), for checking link addresses."""
+    return shop.browser.get("/search", params={"q": query, "filter": choice}).text
+
+
+def test_the_archived_filter(shop, mixed):
+    n, customer, sets, gone, gone_set = mixed
+    page = shop.search(f"mix{n}", filter="archived")
+    assert sorted(found(page)) == sorted([customer, gone])
+    assert listed_sets(page, customer) == [sets["archived"]]
+    assert listed_sets(page, gone) == [gone_set]
+    assert "Archived customers and archived tire sets: hidden everywhere else." in page
+    assert "Archived" in result(page, gone)
+    assert "/check-in" not in result(page, gone)  # an archived customer's sets have no buttons
+
+
+def test_an_archived_customer_with_no_sets_is_found_under_archived(shop):
+    n = word()
+    gone = shop.customer("Archie", f"Nosets{n}")
+    shop.archive_customer(gone)
+    assert found(shop.search(f"nosets{n}", filter="archived")) == [gone]
+    for choice in ("all", "in_shop", "out", "too_long"):
+        assert found(shop.search(f"nosets{n}", filter=choice)) == [], choice
+
+
+def test_an_unknown_filter_is_all(shop, mixed):
+    n, customer, *_ = mixed
+    assert found(shop.search(f"mix{n}", filter="everything")) == [customer]
+
+
+# --- order --------------------------------------------------------------------------------------
+
+
+def test_in_shop_and_too_long_are_longest_in_first(shop):
+    n = word()
+    later = shop.customer("Aaron", f"Order{n}")  # first by name, but in the shop the shortest
+    shop.tire_set(later, checked_in_on=date(2026, 3, 1))
+    longest = shop.customer("Zed", f"Order{n}")
+    in_2019 = shop.tire_set(longest, checked_in_on=date(2019, 5, 1), brand_model="Z Brand")
+    in_2018 = shop.tire_set(longest, checked_in_on=date(2018, 5, 1), brand_model="Y Brand")
+    for choice in ("in_shop", "too_long"):
+        page = shop.search(f"order{n}", filter=choice)
+        assert found(page) == [longest, later], choice
+        assert listed_sets(page, longest) == [in_2018, in_2019]
+    assert found(shop.search(f"order{n}")) == [later, longest]  # All: by name
+
+
+def test_too_long_with_nothing_typed_lists_every_set_in_too_long(shop):
+    """The dashboard's "in too long" number opens this."""
+    oldest = shop.customer()
+    old_set = shop.tire_set(oldest, checked_in_on=date(2010, 1, 1))
+    page = shop.search(filter="too_long")
+    assert found(page)[0] == oldest
+    assert listed_sets(page, oldest) == [old_set]
+    assert "In the shop longer than 6 months" in page
+    assert "Type anything you know" not in page
+
+
+def test_the_too_long_note_uses_the_current_setting(shop):
+    shop.run("UPDATE shop_settings SET too_long_months = 1")
+    try:
+        page = shop.search(filter="too_long")
+        assert "In the shop longer than 1 month (set in Admin settings). Longest first." in page
+    finally:
+        shop.run("UPDATE shop_settings SET too_long_months = 6")
+
+
+# --- nothing found, but archived ones match -----------------------------------------------------
+
+
+def test_only_archived_ones_match(shop):
+    n = word()
+    for _ in range(2):
+        gone = shop.customer("Archie", f"Impreza{n}")
+        shop.archive_customer(gone)
+    page = shop.search(f"impreza{n}")
+    assert found(page) == []
+    assert f"No customers match “impreza{n}”." in page
+    assert "Show 2 archived matches" in page
+    assert f'href="/search?q=impreza{n}&amp;filter=archived"' in response_html(
+        shop, f"impreza{n}", "all"
+    )
+
+
+def test_no_archived_link_when_nothing_matches_at_all(shop):
+    page = shop.search(f"nothing{word()}")
+    assert "archived match" not in page
+
+
+def test_no_archived_link_under_a_filter_with_results_elsewhere(shop, mixed):
+    n, *_ = mixed
+    page = shop.search(f"mix{n}", filter="in_shop")
+    assert "archived match" not in page
+
+
+# --- pages --------------------------------------------------------------------------------------
+
+
+def test_many_results_come_twenty_to_a_page(shop):
+    n = word()
+    customers = [shop.customer("Pat", f"Page{n}{i:02d}") for i in range(45)]
+    for customer in customers[:3]:
+        shop.tire_set(customer)
+
+    first = shop.search(f"page{n}")
+    assert found(first) == customers[:20]
+    assert "1–20 of 45 customers, 3 sets" in first
+    raw = response_html(shop, f"page{n}", "all")
+    assert f'href="/search?q=page{n}&amp;filter=all&amp;page=2"' in raw
+    assert "Previous" not in first
+
+    second = shop.search(f"page{n}", page="2")
+    assert found(second) == customers[20:40]
+    assert "21–40 of 45" in second
+    assert "Previous" in second and "Next" in second
+
+    third = shop.search(f"page{n}", page="3")
+    assert found(third) == customers[40:]
+    assert "41–45 of 45" in third
+    assert "Next" not in third
+
+
+@pytest.mark.parametrize("asked", ["0", "-3", "abc", "99"])
+def test_a_page_out_of_range_shows_the_nearest_page(shop, asked):
+    n = word()
+    customers = [shop.customer("Pat", f"Range{n}{i:02d}") for i in range(25)]
+    page = shop.search(f"range{n}", page=asked)
+    expected = customers[20:] if asked == "99" else customers[:20]
+    assert found(page) == expected
+
+
+def test_one_page_of_results_has_no_paging(shop, mixed):
+    n, *_ = mixed
+    page = shop.search(f"mix{n}")
+    assert "1 customer, 3 sets" in page
+    assert 'aria-label="Pages"' not in page
+
+
+def test_check_out_from_the_results_comes_back_to_the_same_search(shop, mixed):
+    n, customer, sets, *_ = mixed
+    raw = response_html(shop, f"mix{n}", "in_shop")
+    back = f'<input type="hidden" name="back" value="/search?q=mix{n}&amp;filter=in_shop">'
+    assert back in raw
+
+
+# --- the page's links ---------------------------------------------------------------------------
+
+
+def test_new_customer_opens_the_form(shop):
+    page = shop.search()
+    assert 'href="/customers/new"' in page
+    assert shop.browser.get("/customers/new").status_code == 200
+
+
+def test_search_is_in_the_navigation(shop):
+    page = shop.browser.get("/").text
+    assert '<a href="/search"' in page

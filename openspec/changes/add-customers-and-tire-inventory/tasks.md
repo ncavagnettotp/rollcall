@@ -180,7 +180,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
   - **Limits:** a 300-character query is cut, not an error.
   - **Nothing typed under All:** asks for a search.
   - Verify: the tests fail. Then implement `search.py` and verify they pass.
-- [ ] 5.2 Extend `tests/test_search.py` for filters and pages:
+- [x] 5.2 Extend `tests/test_search.py` for filters and pages:
   - **Each filter:** lists what design 7 says, and keeps the query.
   - **Order:** In shop and Too long are longest in first. Too long has its note with the
     current setting's months.

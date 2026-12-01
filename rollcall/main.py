@@ -72,7 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.templates = web.make_templates(
-        settings.shop_timezone, nav_items=[start.NAV_ITEM, admin.NAV_ITEM]
+        settings.shop_timezone, nav_items=[start.NAV_ITEM, search.NAV_ITEM, admin.NAV_ITEM]
     )
     app.add_exception_handler(StarletteHTTPException, web.http_error)
     app.add_middleware(RequireStaff)  # innermost: a signed-in staff member, or sign in first

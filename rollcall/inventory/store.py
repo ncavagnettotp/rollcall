@@ -673,24 +673,33 @@ def _word_params(words: list[SearchWord]) -> dict:
 
 
 def customers_matching_by_name(conn: psycopg.Connection, words: list[SearchWord]) -> set[int]:
-    """Customers (not archived) with every word in their name or phones."""
+    """Customers, archived ones too, with every word in their name or phones."""
     where = " AND ".join(_name_matches(word, n) for n, word in enumerate(words))
     rows = conn.execute(
-        f"SELECT c.id FROM customers c WHERE c.archived_at IS NULL AND {where}",
+        f"SELECT c.id FROM customers c WHERE {where}",
         _word_params(words),
     ).fetchall()
     return {customer_id for (customer_id,) in rows}
 
 
 def sets_matching(conn: psycopg.Connection, words: list[SearchWord]) -> list[tuple[int, int]]:
-    """(set, customer) for every set (neither archived) with every word in it or its
-    customer's name or phones."""
+    """(set, customer) for every set, archived ones too, with every word in it or its
+    customer's name or phones. The filter decides which are shown."""
     where = " AND ".join(_set_matches(word, n) for n, word in enumerate(words))
     return conn.execute(
         "SELECT s.id, s.customer_id FROM tire_sets s JOIN customers c ON c.id = s.customer_id"
-        f" WHERE c.archived_at IS NULL AND s.archived_at IS NULL AND {where}",
+        f" WHERE {where}",
         _word_params(words),
     ).fetchall()
+
+
+def all_customer_ids(conn: psycopg.Connection) -> set[int]:
+    """Every customer: a filter chosen with nothing typed lists all it allows."""
+    return {customer_id for (customer_id,) in conn.execute("SELECT id FROM customers")}
+
+
+def too_long_months(conn: psycopg.Connection) -> int:
+    return conn.execute("SELECT too_long_months FROM shop_settings").fetchone()[0]
 
 
 def customers_by_id(conn: psycopg.Connection, ids: list[int], shop_timezone: str):
