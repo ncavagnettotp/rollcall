@@ -1,6 +1,6 @@
 """Tire set routes: adding a set (checked in as it is saved), the set page, editing it (with its
-current stay), checking out, checking in and, in a later task, archiving and restoring
-(design.md decisions 5, 8, 9 and 10).
+current stay), checking out, checking in, archiving and restoring (design.md decisions 5, 8, 9
+and 10).
 """
 
 from dataclasses import replace
@@ -427,11 +427,14 @@ def back_to(form: dict[str, str], tire_set_id: int) -> str:
     return back if back and safe_return(back) == back else set_url(tire_set_id)
 
 
-def already(conn, tire_set: store.LockedTireSet, action: str, done: str, shop_timezone) -> dict:
-    """ "Already <done> by <name> at <time>.": who did it last, from history."""
+def already(
+    conn, tire_set: store.LockedTireSet, action: str, done: str, shop_timezone, never=None
+) -> dict:
+    """The "Already <done> by <name> at <time>." message: who did it last, from history.
+    `never`: what to say when it was never done through Rollcall."""
     last = store.last_change(conn, tire_set.customer_id, action, tire_set.id)
-    if last is None:  # never done through Rollcall
-        return {"text": f"This set is already {done}.", "kind": "error"}
+    if last is None:
+        return {"text": never or f"This set is already {done}.", "kind": "error"}
     when = format_shop_time(last.at, shop_timezone)
     return {"text": f"Already {done} by {last.by} at {when}.", "kind": "error"}
 
@@ -561,3 +564,46 @@ def _after_second_open_stay(request: Request, tire_set_id: int) -> RedirectRespo
         tire_set = store.lock_tire_set(conn, tire_set_id)
         refusal = already(conn, tire_set, "checked_in", "checked in", settings.shop_timezone)
         return _refused(conn, request.state.staff.session_token, tire_set_id, refusal)
+
+
+# --- archive and restore ------------------------------------------------------------------------
+
+
+@router.post("/sets/{tire_set_id:int}/archive")
+async def archive_set(request: Request, tire_set_id: int):
+    await read_form(request)  # an empty form; refuses an oversized body
+    return await run_in_threadpool(_archive_or_restore, request, tire_set_id, True)
+
+
+@router.post("/sets/{tire_set_id:int}/restore")
+async def restore_set(request: Request, tire_set_id: int):
+    await read_form(request)
+    return await run_in_threadpool(_archive_or_restore, request, tire_set_id, False)
+
+
+def _archive_or_restore(request: Request, tire_set_id: int, archive: bool) -> RedirectResponse:
+    """Archive (only while out) or restore (only while the customer isn't archived) the set, or
+    leave a message saying why not. Back to the set either way."""
+    staff = request.state.staff
+    shop_timezone = request.app.state.settings.shop_timezone
+    with transaction(request.app.state.pool) as conn:
+        customer_id = store.customer_of_set(conn, tire_set_id)
+        if customer_id is None:
+            raise HTTPException(404)
+        customer = store.lock_customer(conn, customer_id)
+        tire_set = store.lock_tire_set(conn, tire_set_id)
+        refusal = None
+        if tire_set.archived == archive:
+            if archive:
+                refusal = already(conn, tire_set, "set_archived", "archived", shop_timezone)
+            else:
+                never = "This set is not archived."
+                refusal = already(conn, tire_set, "set_restored", "restored", shop_timezone, never)
+        elif customer.archived:
+            refusal = archived_message(customer.name)
+        elif archive and tire_set.open_stay is not None:
+            refusal = {"text": "Check the set out before archiving it.", "kind": "error"}
+        if refusal:
+            return _refused(conn, staff.session_token, tire_set_id, refusal)
+        store.set_tire_set_archived(conn, tire_set, archive, by=staff.account_id)
+    return RedirectResponse(set_url(tire_set_id), status_code=303)

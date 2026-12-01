@@ -604,3 +604,21 @@ def check_in(
     the database refuses a second open stay all the same (UniqueViolation)."""
     start_stay(conn, tire_set.customer_id, tire_set.id, stay, by=by)
     _set_changed(conn, tire_set.id, by=by)
+
+
+def set_tire_set_archived(
+    conn: psycopg.Connection, tire_set: LockedTireSet, archived: bool, *, by: int
+) -> None:
+    """Archive or restore a locked set, with its history row."""
+    conn.execute(
+        "UPDATE tire_sets SET archived_at = CASE WHEN %s THEN now() END WHERE id = %s",
+        (archived, tire_set.id),
+    )
+    _set_changed(conn, tire_set.id, by=by)
+    record_history(
+        conn,
+        by=by,
+        customer_id=tire_set.customer_id,
+        tire_set_id=tire_set.id,
+        action="set_archived" if archived else "set_restored",
+    )

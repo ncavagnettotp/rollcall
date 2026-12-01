@@ -155,7 +155,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
   - **The unique index:** when the lock is bypassed (a test calling the insert directly), the
     unique index still refuses a second open stay.
   - Verify: the tests fail. Then implement and verify they pass.
-- [ ] 4.3 Write `tests/test_set_archive.py`:
+- [x] 4.3 Write `tests/test_set_archive.py`:
   - **Archiving:** works only while out, and its refusal message is right.
   - **Restoring:** makes the set out with its stays unchanged. Restoring under an archived
     customer is refused.
