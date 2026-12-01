@@ -91,6 +91,20 @@ def test_check_out_returns_to_the_page_it_was_pressed_on(browser, renata, in_sho
     assert response.headers["location"] == back
 
 
+def test_check_out_in_search_results_shows_the_message_on_the_same_search(
+    client, browser, signed_in_client, marcus, in_shop
+):
+    """Found on the running stack (task 6.1): the search page never showed the message, which
+    then turned up on the next set or customer page instead."""
+    back = "/search?q=2256017&filter=in_shop"
+    page = text(browser.post(f"/sets/{in_shop}/check-out", data={"back": back}))
+    assert "Checked out 225/60R17 Bridgestone Alenza." in page
+    assert "Checked out 225/60R17" not in text(browser.get(f"/sets/{in_shop}"))  # shown once
+
+    refused = text(signed_in_client(marcus).post(f"/sets/{in_shop}/check-out", data={"back": back}))
+    assert "Already checked out by Dana Whitfield at" in refused
+
+
 @pytest.mark.parametrize("back", ["https://example.com/", "//example.com", "", "sets"])
 def test_a_foreign_or_missing_back_leads_to_the_set(browser, in_shop, back):
     response = browser.post(

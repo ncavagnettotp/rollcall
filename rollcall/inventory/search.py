@@ -11,10 +11,11 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
+from rollcall.accounts import store as account_store
 from rollcall.inventory import pages, store
 from rollcall.inventory.store import SearchWord
 from rollcall.views.search import Filter, FilterLink, Paging, SearchPage, SearchResult
-from rollcall.views.shared import Action, Link
+from rollcall.views.shared import Action, Link, Message
 from rollcall.views.tire_set import Status
 from rollcall.web import NavItem, render
 
@@ -140,10 +141,11 @@ async def search_page(request: Request):
     searched = bool(words) or chosen is not Filter.ALL
     here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
     shop_timezone = request.app.state.settings.shop_timezone.key
+    token = request.state.staff.session_token
     found = await run_in_threadpool(
-        _search, request.app.state.pool, words, chosen, searched, shop_timezone, here
+        _search, request.app.state.pool, words, chosen, searched, shop_timezone, here, token
     )
-    results, months, archived_matches = found
+    results, months, archived_matches, waiting = found
 
     paging = None
     shown = results
@@ -180,17 +182,20 @@ async def search_page(request: Request):
         paging=paging,
         archived_match=archived_match,
         actions=(Action("New customer", "/customers/new"),),
+        messages=tuple(Message(m["text"], m["kind"]) for m in waiting),
     )
     return render(request, TEMPLATE, {"page": page})
 
 
-def _search(pool, words, chosen: Filter, searched: bool, shop_timezone: str, here: str):
-    """Every result (paging is the caller's), the "in too long" months, and, when nothing is
-    found outside Archived, how many customers Archived would find."""
+def _search(pool, words, chosen: Filter, searched, shop_timezone: str, here: str, token):
+    """Every result (paging is the caller's), the "in too long" months, when nothing is found
+    outside Archived how many customers Archived would find, and, given a session token, that
+    browser's waiting messages (taken: shown once), e.g. after Check out in the results."""
     with pool.connection() as conn:
         months = store.too_long_months(conn)
+        waiting = account_store.take_flash(conn, token) if token else []
         if not searched:
-            return [], months, 0
+            return [], months, 0, waiting
         if words:
             by_name = store.customers_matching_by_name(conn, words)
             matching_sets = store.sets_matching(conn, words)
@@ -210,7 +215,7 @@ def _search(pool, words, chosen: Filter, searched: bool, shop_timezone: str, her
     archived_matches = 0
     if not results and words and chosen is not Filter.ARCHIVED:
         archived_matches = len(results_for(Filter.ARCHIVED))
-    return results, months, archived_matches
+    return results, months, archived_matches, waiting
 
 
 def _results(customers, sets, words, by_name, matched_ids, fields, chosen, here):

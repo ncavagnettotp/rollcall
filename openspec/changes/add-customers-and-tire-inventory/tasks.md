@@ -195,7 +195,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
 
 ## 6. Running stack
 
-- [ ] 6.1 Rebuild and start the stack (`docker compose up -d --build --wait`). In a browser as a
+- [x] 6.1 Rebuild and start the stack (`docker compose up -d --build --wait`). In a browser as a
   signed-in staff member:
   - add a customer, trigger the duplicate card and open the existing customer
   - add a set, check it out from search, check it in again, edit its location, archive and
@@ -207,6 +207,11 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
     and 1280 px, light and dark.
   - Verify: everything behaves as in the specs, with 0 console errors, no sideways scroll and
     clean `docker compose logs app`.
+  - Note: run on a throwaway copy (`docker compose -p rollcall-walk`, port 8091) so the dev data
+    is untouched. It found that the search page never showed waiting messages, so "Checked out
+    <set>." after Check out in results turned up on the next set or customer page instead; fixed,
+    with a test in `tests/test_check_out.py`. The only console line is the browser's own note of
+    the 422 status when a form comes back with its errors.
 - [ ] 6.2 Concurrency check on the running stack: two signed-in staff sessions (curl with
   separate cookie jars and an `Origin` header) each press Check out, then Check in, on the same
   set in parallel, 20 rounds.
