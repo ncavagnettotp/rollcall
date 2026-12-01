@@ -238,8 +238,11 @@ per set, so even 20 years stays one readable page.
   shows the last page.
 - **Order:** In shop and Too long sort customers by their earliest open-stay date, then sets the
   same way. The other filters sort by last name, first name, id, and sets by name.
-- **Paging:** 20 customers per page by `LIMIT`/`OFFSET`, plus a count of customers and sets
-  for the "N customers, M sets" line.
+- **Paging:** 20 customers per page. Every match is read and ordered, then one page is cut
+  from it in Python, which also gives the "N customers, M sets" line; the filters' rules and
+  orders stay in one place. Measured in 6.3 at 5,000 customers and 10,000 sets: about 0.3 s for
+  a one-letter search matching almost everyone, under 0.15 s for the searches people make. If
+  the shop grows far past that, move the page cut into SQL (`LIMIT`/`OFFSET`).
 - **What matched:** "what matched" is worked out in Python for the sets shown: the first field,
   in the order size, brand and model, vehicle, VIN, plate, RO, location, that contains a word
   not found in the name or phones. It is shown as e.g. "size 225/60R17" or "VIN JF2…".

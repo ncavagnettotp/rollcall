@@ -219,11 +219,13 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
     round, there are exactly 40 history rows, and the logs have no errors.
   - Note: run on the throwaway copy from 6.1. Each won some presses (check out 10 and 10, check
     in 11 and 9), so the presses really did collide.
-- [ ] 6.3 Search speed: seed a scratch database (not the dev data) with 5,000 invented customers
+- [x] 6.3 Search speed: seed a scratch database (not the dev data) with 5,000 invented customers
   and 10,000 sets with about 30,000 stays. Time a name search, a size search, Too long and
   Archived, each on its first and last page.
   - Verify: each answers in under 0.5 s. If not, add the `pg_trgm` indexes in a new migration
     (design 7) and measure again.
+  - Note: slowest of 5 runs, first and last page: name 0.08 s, size 0.08 s, Too long 0.14 s,
+    Archived 0.12 s; a one-letter search matching 4,827 customers 0.29 s. No indexes needed.
 
 ## 7. What to try (shop owner, in a browser)
 
