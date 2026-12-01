@@ -168,7 +168,7 @@ pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, 
 
 ## 5. Search
 
-- [ ] 5.1 Write `tests/test_search.py` for matching:
+- [x] 5.1 Write `tests/test_search.py` for matching:
   - **Sizes:** `2256017` and `225/60R17` find the same customers, with "size 225/60R17".
   - **Names and phones:** `kowalczyk`, `renata k` and `014-2271` find Renata with all her sets
     that aren't archived.

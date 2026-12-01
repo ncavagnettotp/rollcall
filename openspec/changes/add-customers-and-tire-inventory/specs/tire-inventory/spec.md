@@ -226,13 +226,19 @@ while the customer is archived.
 ### Requirement: Search
 The Search page SHALL find customers with one box. Every word typed SHALL appear (ignoring case)
 in the customer's name or phones, or in one tire set's size, brand and model, vehicle, VIN, plate,
-any RO number of its stays or its current location. Words with digits SHALL also match phones and
-sizes by their digits. Results are customers, 20 per page, each with the sets that matched.
+any RO number of its stays or its current location. A word that reads like a size or phone
+SHALL also match phones and sizes by its digits. Results are customers, 20 per page, each with
+the sets that matched.
 
 #### Scenario: Size typed as digits
 - **WHEN** a staff member searches for `2256017`
 - **THEN** every customer with a 225/60R17 set is found, each result says "size 225/60R17", and
   searching `225/60R17` finds the same
+
+#### Scenario: Digits only where they read like a size or phone
+- **WHEN** a staff member searches for `jf2`, the start of a VIN
+- **THEN** sets whose VIN contains "jf2" are found, not every customer with a 2 in a phone or
+  size; `235 70 18` typed with spaces finds 235/70R18 sets
 
 #### Scenario: Name and phone
 - **WHEN** a staff member searches for `kowalczyk`, `renata k` or `014-2271`

@@ -622,3 +622,128 @@ def set_tire_set_archived(
         tire_set_id=tire_set.id,
         action="set_archived" if archived else "set_restored",
     )
+
+
+# --- search -------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SearchWord:
+    """One typed word: as text (ILIKE pattern, % and _ escaped) and, when it reads like a size
+    or phone, as digits."""
+
+    text: str
+    pattern: str
+    digits: str | None
+
+
+def _name_matches(word: SearchWord, n: int) -> str:
+    """SQL: the word is in the customer's name, or (as digits) one of their phones."""
+    condition = f"(c.first_name || ' ' || c.last_name) ILIKE %(p{n})s"
+    if word.digits:
+        condition += f" OR c.phone_digits LIKE %(d{n})s"
+    return f"({condition})"
+
+
+def _set_matches(word: SearchWord, n: int) -> str:
+    """SQL: the word is in the customer's name or phones, or in the set: brand and model,
+    vehicle, VIN, plate, any stay's RO, the current stay's location, or (as digits) a size."""
+    fields = [
+        _name_matches(word, n),
+        f"s.brand_model ILIKE %(p{n})s",
+        f"s.vehicle ILIKE %(p{n})s",
+        f"s.vin ILIKE %(p{n})s",
+        f"s.plate ILIKE %(p{n})s",
+        "EXISTS (SELECT 1 FROM stays x WHERE x.tire_set_id = s.id"
+        f" AND (x.ro_number ILIKE %(p{n})s"
+        f"      OR (x.checked_out_on IS NULL AND x.location ILIKE %(p{n})s)))",
+    ]
+    if word.digits:
+        fields.append(f"s.size_digits LIKE %(d{n})s")
+    return "(" + " OR ".join(fields) + ")"
+
+
+def _word_params(words: list[SearchWord]) -> dict:
+    params = {}
+    for n, word in enumerate(words):
+        params[f"p{n}"] = word.pattern
+        if word.digits:
+            params[f"d{n}"] = f"%{word.digits}%"
+    return params
+
+
+def customers_matching_by_name(conn: psycopg.Connection, words: list[SearchWord]) -> set[int]:
+    """Customers (not archived) with every word in their name or phones."""
+    where = " AND ".join(_name_matches(word, n) for n, word in enumerate(words))
+    rows = conn.execute(
+        f"SELECT c.id FROM customers c WHERE c.archived_at IS NULL AND {where}",
+        _word_params(words),
+    ).fetchall()
+    return {customer_id for (customer_id,) in rows}
+
+
+def sets_matching(conn: psycopg.Connection, words: list[SearchWord]) -> list[tuple[int, int]]:
+    """(set, customer) for every set (neither archived) with every word in it or its
+    customer's name or phones."""
+    where = " AND ".join(_set_matches(word, n) for n, word in enumerate(words))
+    return conn.execute(
+        "SELECT s.id, s.customer_id FROM tire_sets s JOIN customers c ON c.id = s.customer_id"
+        f" WHERE c.archived_at IS NULL AND s.archived_at IS NULL AND {where}",
+        _word_params(words),
+    ).fetchall()
+
+
+def customers_by_id(conn: psycopg.Connection, ids: list[int], shop_timezone: str):
+    """The customers, by last name, first name and id."""
+    rows = conn.execute(
+        "SELECT id, first_name, last_name, phones, email, notes,"
+        " (archived_at AT TIME ZONE %s)::date, version FROM customers"
+        " WHERE id = ANY(%s) ORDER BY last_name, first_name, id",
+        (shop_timezone, ids),
+    ).fetchall()
+    return [CustomerRow(*row[:3], tuple(row[3]), *row[4:]) for row in rows]
+
+
+def sets_of_customers(conn: psycopg.Connection, ids: list[int], shop_timezone: str) -> list[SetRow]:
+    rows = conn.execute(
+        SET_ROWS + " WHERE s.customer_id = ANY(%(ids)s) ORDER BY s.id",
+        {"tz": shop_timezone, "ids": ids},
+    ).fetchall()
+    return [SetRow(*row) for row in rows]
+
+
+@dataclass(frozen=True)
+class SearchedFields:
+    """A set's searched values, to say what matched."""
+
+    sizes: tuple[str, ...]
+    brand_model: str | None
+    vehicle: str | None
+    vin: str | None
+    plate: str | None
+    ro_numbers: tuple[str, ...]  # of all its stays, newest first
+    location: str | None  # of its current stay
+
+
+def searched_fields(conn: psycopg.Connection, set_ids: list[int]) -> dict[int, SearchedFields]:
+    rows = conn.execute(
+        "SELECT s.id, s.front_size, s.rear_size, s.brand_model, s.vehicle, s.vin, s.plate,"
+        " coalesce((SELECT array_agg(x.ro_number ORDER BY x.checked_in_on DESC) FROM stays x"
+        "           WHERE x.tire_set_id = s.id AND x.ro_number IS NOT NULL), '{}'),"
+        " (SELECT x.location FROM stays x WHERE x.tire_set_id = s.id"
+        "   AND x.checked_out_on IS NULL)"
+        " FROM tire_sets s WHERE s.id = ANY(%s)",
+        (set_ids,),
+    ).fetchall()
+    return {
+        id: SearchedFields(
+            tuple(size for size in (front, rear) if size),
+            brand,
+            vehicle,
+            vin,
+            plate,
+            tuple(ros),
+            location,
+        )
+        for id, front, rear, brand, vehicle, vin, plate, ros, location in rows
+    }

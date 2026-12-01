@@ -210,7 +210,12 @@ per set, so even 20 years stays one readable page.
 - **Matching (SQL, one query):** a set matches when, for every word, the word is found (`ILIKE
   '%word%'`, with `%` and `_` escaped) in the customer's name, `brand_model`, `vehicle`, `vin`,
   `plate`, the location of its open stay or the RO of any of its stays, or, when the word
-  contains digits, its digits are found in `phone_digits` or `size_digits`. A customer matches
+  reads like a size or phone, its digits are found in `phone_digits` or `size_digits`.
+  **Reads like a size or phone** (refined at task 5.1): at least 3 digits, and nothing else
+  but their punctuation (`/ - . ( ) +`) and a size's letters (P or LT first, R, ZR or X
+  inside). So `225/60`, `LT265/70R17` and `014-2271` are compared by digits, but `jf2` is
+  not: "every phone or size with a 2 in it" would find nearly everyone. A query made only of
+  such parts (`235 70 18`, `(555) 014 2271`) is read as one number. A customer matches
   when every word is found in their name or phones alone. Then every set allowed by the filter
   is listed. Otherwise the customer is listed with only their matching sets, and `more_sets`
   counts the rest allowed by the filter.
