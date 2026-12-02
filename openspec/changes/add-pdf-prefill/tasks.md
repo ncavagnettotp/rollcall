@@ -41,7 +41,7 @@ the gallery.
 
 ## 2. Reading an invoice
 
-- [ ] 2.1 Write `tests/invoice_pdfs.py`, which builds synthetic invoices from the sample's lines
+- [x] 2.1 Write `tests/invoice_pdfs.py`, which builds synthetic invoices from the sample's lines
   with overrides, and `tests/test_invoice_reading.py` for `read_text` and `extract_text`
   (design 5, 11):
   - **The sample invoice** gives exactly the values in the spec's "The sample invoice" scenario.
@@ -61,6 +61,9 @@ the gallery.
   - **No storage section** and **no text** give their messages and empty fields.
   - Verify: the tests fail. Then implement `rollcall/invoices/reading.py` (add `pypdf`, and set
     `READER_VERSION = 1`) and verify they pass.
+  - Note: 30 tests, all through real PDFs except the no-label text. pypdf 7.2.0. Labels sit in
+    the middle of a line (the columns share it), and the customer's phone and email are the
+    indented lines under `Bill To`. Design 5 and 7 now say so.
 - [ ] 2.2 In the same test module, test `extract_text`'s limits:
   - bytes not starting with `%PDF-` → not a PDF
   - an encrypted PDF (made with `PdfWriter.encrypt`) → password-protected

@@ -152,8 +152,11 @@ The rules follow v1-lessons §1, kept to labels and the storage section:
 - **Text extraction.** `page.extract_text(extraction_mode="layout")`. Page-footer lines (`… Page
   N of M`) are removed before anything else. This handles a storage section split across pages
   and keeps the export time out of the dates.
-- **Labels.** Each is matched on its own line, with the value up to two or more spaces or the end
-  of the line:
+- **Header.** Labels are read only from the header: the lines before the storage heading or
+  the first service heading.
+- **Labels.** A label starts a line or follows a gap of two or more spaces, because pypdf keeps
+  the columns on one line (e.g. `Bill To  Kowalczyk, Renata  …  Invoice #  900123`). Its value
+  runs to the next gap of two or more spaces or the end of the line:
   - `Bill To` gives the name
   - `Description` gives the vehicle
   - `VIN` must be 17 of `[A-HJ-NPR-Z0-9]`
@@ -227,10 +230,11 @@ Every invoice prints the shop's address and phone in its header, next to "Bill T
 phone would suggest every customer who ever used that number, and fill a wrong phone.
 
 - **v1 avoided it by position,** which is fragile.
-- **Decision:** the header phone and email are taken only from the lines at or below `Bill To`
-  and above the first service heading. In the layout text, the shop block sits on the same
-  lines to the right, so those lines are cut at the first run of 8 or more spaces after the
-  `Bill To` column.
+- **Decision:** the phone and email are taken only from the customer's block: the `Bill To` line
+  and the indented lines under it, up to a blank line or the next label at the left edge. Only
+  the left column counts. Each line is read from where the `Bill To` value starts and cut at the
+  first run of 8 or more spaces, which is where the shop's column or the `Invoice #` column
+  begins.
 - **Checking it:** the synthetic invoices put the shop's phone in the same place. The local
   check against the real samples (task 2.3) confirms that no shop phone is picked up.
 
