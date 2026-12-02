@@ -15,6 +15,7 @@ from rollcall.mockups.urls import SAMPLE_INVOICE_URL, page_url
 from rollcall.views.tire_set import (
     Accessories,
     Action,
+    AlreadyUsed,
     CheckInForm,
     CheckInInput,
     Choice,
@@ -25,6 +26,7 @@ from rollcall.views.tire_set import (
     Invoice,
     Link,
     Message,
+    ReturningSet,
     Season,
     Status,
     Stay,
@@ -205,20 +207,116 @@ ALENZA_INPUT = TireSetInput(
 )
 
 
-def from_pdf() -> dict:
-    # A PDF never fills the storage location or notes, so those stay empty.
-    values = replace(ALENZA_INPUT, notes="")
-    form = _form(
+# --- filled from an invoice (add-pdf-prefill) ---------------------------------------------------
+
+INVOICE = Invoice("invoice-900123.pdf", SAMPLE_INVOICE_URL, "900123")
+READ_MESSAGE = Message("Read from invoice 900123. Check every value before saving.")
+INVOICE_CUSTOMER = CustomerInput("Renata", "Kowalczyk", "(555) 014-2271", "renata.k@example.com")
+RENATA_ID = "c-1042"
+ALENZA_NAME = "225/60R17 Bridgestone Alenza"
+CHECK_IN_FROM_PDF = state("check-in-from-pdf")
+
+
+def _renata_match(**changes) -> CustomerMatch:
+    match = CustomerMatch(RENATA_ID, "Renata Kowalczyk", ("(555) 014-2271",), CUSTOMER_URL)
+    return replace(match, **changes)
+
+
+def _from_pdf_form(**changes) -> TireSetForm:
+    # A PDF never fills the storage location, season, TPMS sensors or notes.
+    values = replace(ALENZA_INPUT, season="", tpms_sensors="unknown", notes="")
+    base = _form(
         heading="New tire set from an invoice",
         values=values,
         check_in=CheckInInput("2026-11-18", ro_number="48213"),
-        invoice=Invoice("invoice-900123.pdf", SAMPLE_INVOICE_URL, "900123"),
-        new_customer=CustomerInput("Renata", "Kowalczyk", "(555) 014-2271", "renata.k@example.com"),
-        customer_matches=(CustomerMatch("c-1042", "Renata Kowalczyk", ("(555) 014-2271",)),),
+        invoice=INVOICE,
+        new_customer=INVOICE_CUSTOMER,
+        customer_matches=(_renata_match(),),
+        customer_choice=RENATA_ID,  # same name and phone: chosen in advance
     )
-    page = _new_page(form, title="New tire set from an invoice")
-    messages = (Message("Read from invoice 900123. Check every value before saving."),)
+    return replace(base, **changes)
+
+
+def _from_pdf_page(form: TireSetForm, messages=(READ_MESSAGE,)) -> dict:
+    page = _new_page(form, title=form.heading)
     return {"page": replace(page, messages=messages)}
+
+
+def from_pdf() -> dict:
+    return _from_pdf_page(_from_pdf_form())
+
+
+def from_pdf_returning() -> dict:
+    """Renata comes back: her two checked-out sets are offered, the one the invoice matches
+    first. An old archived record with her phone is listed too, but can't be chosen."""
+    sets = (
+        ReturningSet(ALENZA_NAME, CHECK_IN_FROM_PDF, matches_invoice=True),
+        ReturningSet("205/55R16 Michelin X-Ice Snow", CHECK_IN_FROM_PDF),
+    )
+    old_record = CustomerMatch(
+        "c-0388",
+        "Renata Kowalczyk-Ruiz",
+        ("(555) 014-2271",),
+        page_url("customer", "archived"),
+        archived=True,
+    )
+    form = _from_pdf_form(customer_matches=(_renata_match(sets=sets), old_record))
+    return _from_pdf_page(form)
+
+
+def check_in_from_pdf() -> dict:
+    """Checking Renata's summer set in from the invoice: the invoice's plate replaces the stored
+    one; what the invoice doesn't say (season, notes) keeps its stored value."""
+    form = _form(
+        heading=f"Check in {ALENZA_NAME} from invoice 900123",
+        cancel_url=state("from-pdf-returning"),
+        submit_label="Save and check in",
+        values=ALENZA_INPUT,
+        check_in=CheckInInput("2026-11-18", ro_number="48213"),
+        invoice=INVOICE,
+        version=7,
+    )
+    messages = (READ_MESSAGE, Message("The invoice changed the plate."))
+    return _from_pdf_page(form, messages)
+
+
+def from_pdf_already_used() -> dict:
+    used = AlreadyUsed(
+        "Marcus Oyelaran",
+        datetime(2026, 11, 18, 20, 42, tzinfo=UTC),
+        Link(ALENZA_NAME, state("checked-in")),
+    )
+    form = _from_pdf_form(already_used=used, hidden=(("seen_uses", "0"),))
+    return _from_pdf_page(form, messages=())
+
+
+def from_pdf_no_text() -> dict:
+    """A scanned invoice: nothing could be read, so the form is empty beside it."""
+    form = _form(
+        heading="New tire set from an invoice",
+        values=TireSetInput(),
+        check_in=CheckInInput(""),
+        invoice=Invoice("scan-0412.pdf", SAMPLE_INVOICE_URL, ""),
+        new_customer=CustomerInput("", "", "", ""),
+        customer_choice="new",  # nobody to suggest
+    )
+    message = Message(
+        "Rollcall couldn't read any text in this PDF. Fill in the form from the invoice beside it.",
+        "error",
+    )
+    return _from_pdf_page(form, messages=(message,))
+
+
+def from_pdf_similar_only() -> dict:
+    """The invoice misspells her name and has a new phone: Renata is suggested, not chosen."""
+    form = _from_pdf_form(
+        new_customer=CustomerInput("Renata", "Kowalcyzk", "(555) 014-9902", ""),
+        customer_matches=(
+            _renata_match(sets=(ReturningSet(ALENZA_NAME, CHECK_IN_FROM_PDF, True),)),
+        ),
+        customer_choice="",
+    )
+    return _from_pdf_page(form)
 
 
 def form_errors() -> dict:

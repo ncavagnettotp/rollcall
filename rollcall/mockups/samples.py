@@ -16,6 +16,7 @@ from rollcall.mockups import customer_samples as customer
 from rollcall.mockups import dashboard_samples as dashboard
 from rollcall.mockups import search_samples as search
 from rollcall.mockups import sign_in_samples as sign_in
+from rollcall.mockups import start_samples as start
 from rollcall.mockups import tire_set_samples as tire_set
 from rollcall.mockups.urls import INDEX_URL, component_url, page_url
 from rollcall.views.frame import SignedInStaff
@@ -94,6 +95,7 @@ SEARCH_TEMPLATE = "pages/search.html"
 DASHBOARD_TEMPLATE = "pages/dashboard.html"
 SIGN_IN_TEMPLATE = "pages/sign_in.html"
 ADMIN_TEMPLATE = "pages/admin.html"
+START_TEMPLATE = "start.html"
 
 
 def _frame_note() -> Mapping[str, object]:
@@ -187,6 +189,38 @@ PAGES: tuple[Page, ...] = (
                     "Archived",
                     "Hidden from search, history kept; it can be restored.",
                     tire_set.archived,
+                ),
+                (
+                    "from-pdf-returning",
+                    "From a PDF: a returning customer",
+                    "The customer is suggested with their checked-out sets, to check one in "
+                    "instead; an archived match is listed but can't be chosen.",
+                    tire_set.from_pdf_returning,
+                ),
+                (
+                    "check-in-from-pdf",
+                    "From a PDF: checking a set in",
+                    "Checking a returning set in from the invoice: its values replace the "
+                    "stored ones; what it doesn't say is kept.",
+                    tire_set.check_in_from_pdf,
+                ),
+                (
+                    "from-pdf-already-used",
+                    "From a PDF: already saved",
+                    "Someone saved a set from the same invoice while this form was open.",
+                    tire_set.from_pdf_already_used,
+                ),
+                (
+                    "from-pdf-no-text",
+                    "From a PDF: nothing readable",
+                    "A scanned invoice with no text: the form is empty, the invoice beside it.",
+                    tire_set.from_pdf_no_text,
+                ),
+                (
+                    "from-pdf-similar-only",
+                    "From a PDF: a similar name",
+                    "Only a similar name matches: suggested, but staff must choose.",
+                    tire_set.from_pdf_similar_only,
                 ),
             )
         ),
@@ -333,6 +367,26 @@ PAGES: tuple[Page, ...] = (
                 "A fresh install: every number is 0 and nothing has happened this week.",
                 DASHBOARD_TEMPLATE,
                 dashboard.empty,
+            ),
+        ),
+    ),
+    Page(
+        "start",
+        "Home (until the dashboard)",
+        (
+            State(
+                "upload",
+                "Start from an invoice",
+                "The temporary Home page with the invoice upload, until the dashboard exists.",
+                START_TEMPLATE,
+                start.upload,
+            ),
+            State(
+                "upload-error",
+                "Upload refused",
+                "An upload that isn't a PDF: the card says what to do.",
+                START_TEMPLATE,
+                start.upload_error,
             ),
         ),
     ),

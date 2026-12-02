@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
 
+from rollcall.views.start import StartPage
 from rollcall.web import NavItem, render
 
 router = APIRouter()
@@ -15,4 +16,5 @@ NAV_ITEM = NavItem("Home", "/")
 
 @router.get("/")
 def start_page(request: Request):
-    return render(request, "start.html", {"now": datetime.now(UTC)})
+    # The upload card appears once its route exists (add-pdf-prefill task 4.1).
+    return render(request, "start.html", {"page": StartPage(now=datetime.now(UTC))})

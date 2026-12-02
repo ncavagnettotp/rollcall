@@ -16,7 +16,7 @@ vehicle as text and storage location (Q9), what a PDF fills (Q7). Nothing is rec
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 
 from rollcall.views.shared import Action, Conflict, Link, Message
@@ -151,12 +151,36 @@ class CustomerInput:
 
 
 @dataclass(frozen=True)
+class ReturningSet:
+    """A checked-out set of a suggested customer, which the invoice can check in instead of a
+    new set being added."""
+
+    name: str
+    check_in_url: str  # the form for checking this set in from the invoice
+    matches_invoice: bool = False  # same size or VIN as the invoice: listed first
+
+
+@dataclass(frozen=True)
 class CustomerMatch:
-    """An existing customer the PDF's customer may be (chosen with a radio button)."""
+    """An existing customer the PDF's customer may be (chosen with a radio button). Archived
+    ones are listed so they can be found and restored, but can't be chosen."""
 
     id: str
     name: str
     phones: tuple[str, ...]
+    url: str  # their customer view
+    archived: bool = False
+    sets: tuple[ReturningSet, ...] = ()  # their checked-out sets; none while archived
+
+
+@dataclass(frozen=True)
+class AlreadyUsed:
+    """Someone saved a set from this invoice while the form was open. The form offers to open
+    theirs, or to save anyway (it posts confirm=1)."""
+
+    by: str  # their name
+    at: datetime  # UTC
+    set_link: Link  # the set they saved
 
 
 @dataclass(frozen=True)
@@ -165,7 +189,7 @@ class Invoice:
 
     filename: str
     url: str
-    invoice_number: str
+    invoice_number: str  # "" when none could be read
 
 
 @dataclass(frozen=True)
@@ -181,6 +205,9 @@ class TireSetForm:
     invoice: Invoice | None = None
     new_customer: CustomerInput | None = None  # from a PDF: the customer as the PDF names them
     customer_matches: tuple[CustomerMatch, ...] = ()
+    # Which customer radio is chosen: a match's id, "new", or "" (none yet: staff must choose).
+    customer_choice: str = ""
+    already_used: AlreadyUsed | None = None
     version: int | None = None  # the set's, as the form was opened; None for a new set
     hidden: tuple[tuple[str, str], ...] = ()  # more hidden (name, value) pairs the form posts
 

@@ -5,6 +5,7 @@
 {% extends "base.html" %}
 {% from "components/button.html" import action_button %}
 {% from "components/card.html" import card_head %}
+{% from "components/upload.html" import upload_card %}
 {% from "components/history.html" import change %}
 {% from "components/icon.html" import icon %}
 {% from "components/message.html" import message %}
@@ -52,17 +53,7 @@
       {{ search_box(page.search_url) }}
     </section>
 
-    <section class="rc-card rc-tint-orange">
-      {{ card_head("file", "Start from an invoice", "orange") }}
-      <form method="post" action="{{ page.upload_url }}" enctype="multipart/form-data" class="rc-upload">
-        <label for="f-invoice">Protractor invoice (PDF)
-          <input id="f-invoice" name="invoice" type="file" accept="application/pdf,.pdf" required aria-describedby="h-invoice">
-          <small id="h-invoice">Rollcall fills in a new tire set from it, and suggests the customer.
-            Check every value before saving.</small>
-        </label>
-        <button type="submit" class="rc-button rc-primary">{{ icon("file") }}Read the invoice</button>
-      </form>
-    </section>
+    {{ upload_card(page.upload_url) }}
   </div>
 
   <section class="rc-card rc-tint-blue rc-week" id="this-week">

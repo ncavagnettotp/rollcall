@@ -862,6 +862,31 @@ input[type="checkbox"]:checked {
 .rc-option small {
   flex-basis: 100%;
 }
+/* A customer suggested from an invoice, with their checked-out sets below it. */
+.rc-match {
+  margin-bottom: 0.75rem;
+}
+.rc-match > p {
+  margin: 0.25rem 0 0 1.75rem;
+}
+.rc-returning {
+  margin: 0.4rem 0 0 1.75rem;
+  padding: 0;
+  list-style: none;
+}
+.rc-returning li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+  margin-bottom: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.rc-returning a {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+}
 
 /* Search: the box with its button, the filters (links drawn like the segmented control),
    and the results, one card per customer with their sets. */

@@ -1,9 +1,14 @@
+{#- The temporary Home page: Rollcall is running, and the invoice upload until the dashboard
+    exists. Data: views/start.py StartPage. -#}
 {% extends "base.html" %}
+{% from "components/upload.html" import upload_card %}
 {% block title %}Home{% endblock %}
 {% block content %}
 <article>
   <h1>Rollcall is running</h1>
-  <p>The server and database are working. Pages for customers and tire sets come next.</p>
-  <footer><small>Shop time: {{ now | shop_time }}</small></footer>
+  <p>The server and database are working. The dashboard comes later; until then, find customers
+    with Search.</p>
+  <footer><small>Shop time: {{ page.now | shop_time }}</small></footer>
 </article>
+{% if page.upload_url %}{{ upload_card(page.upload_url, page.upload_error) }}{% endif %}
 {% endblock %}

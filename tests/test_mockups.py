@@ -104,13 +104,14 @@ def parse(html: str) -> PageParts:
 # --- the registry -----------------------------------------------------------------------------
 
 
-def test_registry_lists_the_frame_and_the_six_planned_pages():
+def test_registry_lists_the_frame_the_six_planned_pages_and_the_temporary_home():
     assert [page.slug for page in samples.PAGES] == [
         "frame",
         "tire-set",
         "customer",
         "search",
         "dashboard",
+        "start",
         "sign-in",
         "admin",
     ]
@@ -235,6 +236,11 @@ TIRE_SET_STATES = [
     "form-errors",
     "save-conflict",
     "archived",
+    "from-pdf-returning",
+    "check-in-from-pdf",
+    "from-pdf-already-used",
+    "from-pdf-no-text",
+    "from-pdf-similar-only",
 ]
 
 # Where each state's links and buttons lead, among the tire set states: the flow the owner
@@ -250,6 +256,11 @@ TIRE_SET_FLOW = {
     "form-errors": {"checked-in"},
     "save-conflict": {"checked-in", "edit"},
     "archived": {"checked-out"},
+    "from-pdf-returning": {"checked-in", "check-in-from-pdf"},
+    "check-in-from-pdf": {"checked-in", "from-pdf-returning"},
+    "from-pdf-already-used": {"checked-in"},
+    "from-pdf-no-text": {"checked-in"},
+    "from-pdf-similar-only": {"checked-in", "check-in-from-pdf"},
 }
 
 
@@ -318,6 +329,109 @@ def test_set_from_a_pdf_shows_the_invoice_beside_the_form(gallery):
     assert "Open the invoice" in html
     for text in ("JF2EXAMPLE0000001", "48213", "225/60R17", "2019 Subaru Outback"):
         assert text in html, text
+
+
+# --- filled from an invoice (add-pdf-prefill, spec pdf-prefill) --------------------------------
+
+
+def radios(html: str) -> dict[str, tuple[bool, bool]]:
+    """The customer choice's radio buttons: value -> (checked, disabled)."""
+    found = {}
+    for tag in re.findall(r'<input type="radio" name="customer"[^>]*>', html):
+        value = re.search(r'value="([^"]*)"', tag).group(1)
+        found[value] = (" checked" in tag, " disabled" in tag)
+    return found
+
+
+def test_a_strong_match_is_chosen_in_advance(gallery):
+    assert radios(tire_set_html(gallery, "from-pdf")) == {
+        "c-1042": (True, False),
+        "new": (False, False),
+    }
+
+
+def test_a_similar_name_is_suggested_but_not_chosen(gallery):
+    html = tire_set_html(gallery, "from-pdf-similar-only")
+    assert radios(html) == {"c-1042": (False, False), "new": (False, False)}
+    assert "Renata Kowalczyk" in html and 'value="Kowalcyzk"' in html
+    assert "required" in re.search(r'<input type="radio" name="customer"[^>]*>', html).group(0)
+
+
+def test_returning_customer_offers_their_checked_out_sets(gallery):
+    html = tire_set_html(gallery, "from-pdf-returning")
+    assert html.count("Check in this set instead") == 2
+    assert html.count("Matches the invoice") == 1
+    # the matching set comes first
+    assert html.index("225/60R17 Bridgestone Alenza") < html.index("205/55R16 Michelin X-Ice")
+    assert "check-in-from-pdf" in targets_under(html, "/mockups/pages/tire-set/")
+
+
+def test_an_archived_match_is_listed_but_cannot_be_chosen(gallery):
+    html = tire_set_html(gallery, "from-pdf-returning")
+    choices = radios(html)
+    archived = [value for value, (_, disabled) in choices.items() if disabled]
+    assert len(archived) == 1 and not choices[archived[0]][0]
+    assert "Archived" in html and "to restore them first" in html
+    assert "archived" in targets_under(html, "/mockups/pages/customer/")
+
+
+def test_checking_a_returning_set_in_from_an_invoice(gallery):
+    html = tire_set_html(gallery, "check-in-from-pdf")
+    assert "Check in 225/60R17 Bridgestone Alenza from invoice 900123" in html
+    assert "The invoice changed the plate." in html
+    assert radios(html) == {}  # the customer is the set's own
+    assert 'value="IL SMPL 123"' in html  # from the invoice
+    assert "Wheel locks in the trunk" in html  # the stored notes are kept
+    assert 'value="48213"' in html and 'value="2026-11-18"' in html
+    assert SAMPLE_INVOICE_URL in parse(html).targets
+
+
+def test_already_saved_from_this_invoice(gallery):
+    html = tire_set_html(gallery, "from-pdf-already-used")
+    assert "Marcus Oyelaran already saved a set from invoice 900123 at 11/18/2026 2:42 PM" in html
+    button = re.search(r'<button[^>]*name="confirm"[^>]*>', html).group(0)
+    assert 'value="1"' in button and 'form="f-tire-set"' in button
+    assert "Save anyway" in html
+    assert 'id="f-tire-set"' in html
+
+
+def test_a_pdf_with_no_text_opens_the_form_empty(gallery):
+    html = tire_set_html(gallery, "from-pdf-no-text")
+    assert "couldn&#39;t read any text in this PDF" in html or "couldn't read any text" in html
+    assert 'name="front_size" type="text" value=""' in html
+    assert radios(html) == {"new": (True, False)}
+    assert SAMPLE_INVOICE_URL in parse(html).targets
+
+
+# --- the temporary Home page with the upload card -------------------------------------------
+
+
+def start_html(gallery, state: str) -> str:
+    response = gallery.get(f"/mockups/pages/start/{state}")
+    assert response.status_code == 200
+    return response.text
+
+
+def test_home_has_the_upload_card(gallery):
+    html = start_html(gallery, "upload")
+    assert "Rollcall is running" in html
+    assert 'type="file"' in html and 'name="invoice"' in html and "multipart/form-data" in html
+    assert "from-pdf" in targets_under(html, "/mockups/pages/tire-set/")
+    assert 'role="alert"' not in html
+
+
+def test_a_refused_upload_says_what_to_do(gallery):
+    html = start_html(gallery, "upload-error")
+    assert "This file isn&#39;t a PDF." in html or "This file isn't a PDF." in html
+    assert 'role="alert"' in html
+    assert 'aria-invalid="true"' in html
+
+
+def test_home_and_dashboard_share_the_upload_card(gallery):
+    def card(html: str) -> str:
+        return re.search(r'<form[^>]*class="rc-upload".*?</form>', html, flags=re.S).group(0)
+
+    assert card(start_html(gallery, "upload")) == card(dashboard_html(gallery, "busy"))
 
 
 def test_check_in_step_asks_for_date_ro_and_location(gallery):

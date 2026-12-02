@@ -1,0 +1,24 @@
+{% from "components/card.html" import card_head %}
+{% from "components/icon.html" import icon %}
+
+{#- "Start from an invoice": upload a Protractor PDF, which opens the tire set form filled from it
+    (spec pdf-prefill). On the dashboard, and on the Home page until the dashboard exists.
+    error: why the last upload was refused, shown under the file field in place of the hint. -#}
+{% macro upload_card(url, error=None) -%}
+<section class="rc-card rc-tint-orange">
+  {{ card_head("file", "Start from an invoice", "orange") }}
+  <form method="post" action="{{ url }}" enctype="multipart/form-data" class="rc-upload">
+    <label for="f-invoice">Protractor invoice (PDF)
+      <input id="f-invoice" name="invoice" type="file" accept="application/pdf,.pdf" required
+        {%- if error %} aria-invalid="true" aria-describedby="e-invoice"{% else %} aria-describedby="h-invoice"{% endif %}>
+      {%- if error %}
+      <small id="e-invoice" role="alert">{{ error }}</small>
+      {%- else %}
+      <small id="h-invoice">Rollcall fills in a new tire set from it, and suggests the customer.
+        Check every value before saving.</small>
+      {%- endif %}
+    </label>
+    <button type="submit" class="rc-button rc-primary">{{ icon("file") }}Read the invoice</button>
+  </form>
+</section>
+{%- endmacro %}

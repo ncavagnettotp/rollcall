@@ -46,8 +46,18 @@
     <a href="{{ form.conflict.reload_url }}">load their version</a>.</p>
 </div>
 {% endif %}
+{% if form.already_used %}
+{% set used = form.already_used %}
+<div class="rc-card rc-tint-red" role="alert">
+  {{ card_head("alert", "Already saved from this invoice", "red", extra=pill("Not saved", "red")) }}
+  <p><strong>{{ used.by }} already saved a set from invoice {{ form.invoice.invoice_number }} at {{ used.at | shop_time }}</strong>:
+    <a href="{{ used.set_link.url }}">{{ used.set_link.label }}</a>. Your values below are not saved
+    yet. Open theirs, or save yours as another set.</p>
+  <button type="submit" form="f-tire-set" name="confirm" value="1" class="rc-button rc-secondary">{{ icon("check") }}Save anyway</button>
+</div>
+{% endif %}
 <div class="rc-form-layout{% if form.invoice %} rc-has-invoice{% endif %}">
-  <form method="post" action="{{ form.action_url }}" class="rc-form">
+  <form method="post" action="{{ form.action_url }}" class="rc-form" id="f-tire-set">
     {{ hidden_fields(form) }}
     {% if form.heading != page.title %}<h2 class="rc-form-heading">{{ form.heading }}</h2>{% endif %}
     <div class="rc-columns">
@@ -57,9 +67,26 @@
           <legend class="rc-sr">Customer</legend>
           {{ card_head("user", "Customer", "blue") }}
           {% for match in form.customer_matches %}
-          <label class="rc-option"><input type="radio" name="customer" value="{{ match.id }}" checked> <span><b>{{ match.name }}</b> {{ match.phones | join(", ") }} {{ pill("Existing customer", "green") }}</span></label>
+          <div class="rc-match">
+            <label class="rc-option"><input type="radio" name="customer" value="{{ match.id }}" required
+              {%- if match.id == form.customer_choice and not match.archived %} checked{% endif %}
+              {%- if match.archived %} disabled{% endif %}> <span><b>{{ match.name }}</b> {{ match.phones | join(", ") }}
+              {% if match.archived %}{{ pill("Archived", "slate") }}{% else %}{{ pill("Existing customer", "green") }}{% endif %}</span></label>
+            {% if match.archived %}
+            <p class="rc-muted"><a href="{{ match.url }}">Open {{ match.name }}</a> to restore them first.</p>
+            {% endif %}
+            {% if match.sets %}
+            <ul class="rc-returning">
+              {% for returning in match.sets %}
+              <li><b>{{ returning.name }}</b>
+                {% if returning.matches_invoice %}{{ pill("Matches the invoice", "amber") }}{% endif %}
+                <a href="{{ returning.check_in_url }}">{{ icon("in") }}Check in this set instead</a></li>
+              {% endfor %}
+            </ul>
+            {% endif %}
+          </div>
           {% endfor %}
-          <label class="rc-option"><input type="radio" name="customer" value="new"{% if not form.customer_matches %} checked{% endif %}> <span>New customer from the invoice:</span></label>
+          <label class="rc-option"><input type="radio" name="customer" value="new" required{% if form.customer_choice == "new" %} checked{% endif %}> <span>New customer from the invoice:</span></label>
           <div class="rc-pair">
             {{ field("first_name", "First name", form.new_customer.first_name) }}
             {{ field("last_name", "Last name", form.new_customer.last_name) }}
@@ -133,9 +160,10 @@
 
   {% if form.invoice %}
   <aside class="rc-card rc-invoice">
-    {{ card_head("file", "Invoice " ~ form.invoice.invoice_number, "orange") }}
+    {% set invoice_title = ("Invoice " ~ form.invoice.invoice_number) if form.invoice.invoice_number else "Invoice" %}
+    {{ card_head("file", invoice_title, "orange") }}
     <p><a href="{{ form.invoice.url }}">Open the invoice</a> <small>{{ form.invoice.filename }}</small></p>
-    <iframe src="{{ form.invoice.url }}" title="Invoice {{ form.invoice.invoice_number }}"></iframe>
+    <iframe src="{{ form.invoice.url }}" title="{{ invoice_title }}"></iframe>
   </aside>
   {% endif %}
 </div>

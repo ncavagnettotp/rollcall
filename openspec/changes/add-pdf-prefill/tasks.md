@@ -8,11 +8,14 @@ the gallery.
 
 ## 1. Gallery first (owner review)
 
-- [ ] 1.1 Move the PDF writer out of `scripts/make_sample_invoice.py` into
+- [x] 1.1 Move the PDF writer out of `scripts/make_sample_invoice.py` into
   `rollcall/mockups/pdf_writer.py` as `write_pdf(pages) -> bytes`, with several pages (design 11).
   - Verify: the existing gallery test confirming that the committed `sample-invoice.pdf` is exactly
     what the script makes still passes, unchanged.
-- [ ] 1.2 Add the view fields and gallery states (design 10), all with invented data:
+  - Note: `write_pdf` takes `Page`s (text lines and rules), and with one page it keeps the
+    sample's old object order, so the regenerated file is byte for byte the committed one. New
+    `tests/test_pdf_writer.py` covers two pages, the cross-reference table and escaping.
+- [x] 1.2 Add the view fields and gallery states (design 10), all with invented data:
   - move the upload card into `components/upload.html` with its optional error
   - `CustomerMatch` gains `archived`, `chosen`, `url` and `sets`
   - add `ReturningSet` and `AlreadyUsed`
@@ -22,6 +25,12 @@ the gallery.
   - Verify: the gallery tests render every state (no missing value, no dead link, every field
     labelled), and `from-pdf` looks as approved. Check each new state at 360 and 1280 px, light
     and dark: no sideways scroll, 0 console errors.
+  - Note: `CustomerMatch` got `url`, `archived` and `sets`, and the form got
+    `customer_choice` (in place of a `chosen` flag) and `already_used`. The gallery gained a
+    "Home (until the dashboard)" page, using the new `views/start.py`. The real Home page shows
+    the card only from task 4.1. `from-pdf` now leaves the season empty and TPMS Unknown, as the
+    spec says. On a throwaway stack, 9 states (the 7 new ones, `from-pdf` and the dashboard),
+    each at 360 and 1280 px, light and dark: 36 views, 0 problems.
 - [ ] 1.3 Owner reviews the new states in the gallery: the upload card on Home, the suggestions
   with "Check in this set instead", the check-in-from-invoice form, "already saved from this
   invoice", the no-text form and the similar-only choice.

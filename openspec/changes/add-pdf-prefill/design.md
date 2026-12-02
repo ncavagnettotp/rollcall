@@ -299,24 +299,28 @@ names the approved template already uses), plus `seen_uses` and `confirm`.
 
 The approved pages are not redrawn. The additions are:
 
-- **`components/upload.html`.** The card is moved out of `dashboard.html` unchanged. It gains an
-  optional `error` message, and `start.html` and `dashboard.html` both include it. The Home page
-  data gains `upload_url` and `upload_error`.
+- **`components/upload.html`.** The card is moved out of `dashboard.html` unchanged, as the
+  macro `upload_card(url, error=None)`. The error replaces the hint under the file field. The
+  Home page gets its own data, `views/start.py` `StartPage(now, upload_url, upload_error)`. Its
+  card is shown only when `upload_url` is set, which the real route does once the upload route
+  exists (task 4.1).
 - **`views/tire_set.py`:**
-  - `CustomerMatch` gains `archived: bool`, `chosen: bool`, `url: str` and
-    `sets: tuple[ReturningSet, ...]`. `ReturningSet` holds `name`, `matches_invoice` and
-    `check_in_url`.
-  - `TireSetForm` gains `already_used: AlreadyUsed | None`, which holds `by`, `at`,
-    `set_link` and `confirm_label`.
-  - `CustomerMatch`'s current `checked` behavior moves to the `chosen` field, so a similar-only
-    match is no longer checked.
+  - `CustomerMatch` gains `url`, `archived` and `sets: tuple[ReturningSet, ...]`.
+    `ReturningSet` holds `name`, `check_in_url` and `matches_invoice`.
+  - `TireSetForm` gains `customer_choice`, the radio that is chosen: a match's id, `new`, or
+    `""` for none yet. Before, every match was checked, so a similar-only match was too. It also
+    gains `already_used: AlreadyUsed | None`, which holds `by`, `at` and `set_link`.
 - **`pages/tire_set.html`:**
-  - In the Customer card, each match's radio is checked only when `chosen`, and disabled when
-    archived (with the archived pill and a link). Under it go its returning sets as links, with
-    the "Matches the invoice" pill.
-  - Above the form goes the "already used" card, styled like the conflict card.
+  - In the Customer card, each match's radio is checked only when it is the
+    `customer_choice`. The radios are `required`, so the browser asks for a choice too. An
+    archived match's radio is disabled, with the Archived pill and an "Open <name> to restore
+    them first" link. Under each match go its returning sets: the name, the "Matches the
+    invoice" pill and a "Check in this set instead" link.
+  - Above the form goes the "already used" card, styled like the conflict card. Its "Save
+    anyway" button submits the form (`id="f-tire-set"`) with `confirm=1`.
   - The returning-set form has no Customer card. Its heading is "Check in <set> from invoice
     <n>".
+  - An invoice with no number is titled just "Invoice".
 - **New gallery states, all with invented data:**
   - `start/upload` and `start/upload-error`
   - `tire-set/from-pdf-returning`: Renata chosen, two checked-out sets, one matching
@@ -325,14 +329,17 @@ The approved pages are not redrawn. The additions are:
   - `tire-set/from-pdf-no-text`
   - `tire-set/from-pdf-similar-only`: a similar name, nothing chosen
   
-  The existing `from-pdf` state keeps its look. Its match is exact, so it stays chosen.
+  The existing `from-pdf` state keeps its look: its match is exact, so it stays chosen. The
+  only change is that its season and TPMS sensors are now empty and Unknown, because the spec
+  says a PDF never fills those.
 - **Owner review first.** These states are shown to the owner before the routes behind them are
   built (task 1.3), as `add-customers-and-tire-inventory` did with the edit form's check-in card.
 
 ### 11. Synthetic PDFs
 
 - **The writer.** The hand-written writer in `scripts/make_sample_invoice.py` moves to
-  `rollcall/mockups/pdf_writer.py` as `write_pdf(pages: list[list[TextLine]]) -> bytes`. It
+  `rollcall/mockups/pdf_writer.py` as `write_pdf(pages: Sequence[Page]) -> bytes`, where a `Page` holds `Text`
+  lines and horizontal `Rule`s. It
   supports several pages, which tests need for the page-break case. The script and the gallery
   sample keep producing the identical committed file, which the existing test checks.
 - **Test invoices.** `tests/invoice_pdfs.py` builds them from the sample's lines with overrides:
