@@ -156,6 +156,9 @@ other form, and only the upload route reads multipart.
   because the table refuses an empty one.
 - **Serving.** `GET /invoices/{id}.pdf` needs a signed-in staff member. It returns a
   `FileResponse` with `application/pdf`, `Content-Disposition: inline` and the cleaned name.
+  Rollcall writes that header itself (`inline_disposition`): a plain ASCII name without quotes
+  or backslashes as `filename="…"`, any other percent-encoded as `filename*=utf-8''…`.
+  Starlette's own header escapes a quote twice, so a browser would show `%22` in the name.
   `web.py` already gives PDFs the frame-friendly security headers. An id that doesn't exist, or
   a file missing from the volume, gives 404.
 

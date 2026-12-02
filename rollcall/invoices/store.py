@@ -45,3 +45,11 @@ def read_invoice(conn: psycopg.Connection, invoice_id: int) -> tuple[str, ReadIn
         "SELECT filename, read_values FROM invoices WHERE id = %s", (invoice_id,)
     ).fetchone()
     return None if found is None else (found[0], ReadInvoice.from_json(found[1]))
+
+
+def invoice_file(conn: psycopg.Connection, invoice_id: int) -> tuple[str, str] | None:
+    """The invoice's sha256 (which names its file) and its shown name, or None when there is no
+    such invoice."""
+    return conn.execute(
+        "SELECT sha256, filename FROM invoices WHERE id = %s", (invoice_id,)
+    ).fetchone()

@@ -151,13 +151,17 @@ the gallery.
     a file. `store.read_invoice` was added. The form has no customer chip until one is chosen.
     21 upload tests failed first (2 passed with no route: the 404 and sign-in), then all pass;
     the suite is 1477.
-- [ ] 4.2 Write tests for `GET /invoices/{id}.pdf`:
+- [x] 4.2 Write tests for `GET /invoices/{id}.pdf`:
   - the bytes are exactly as uploaded, with `application/pdf`, inline and the cleaned name
   - the frame-friendly security policy is sent
   - signed out → sign in
   - an unknown id → 404
   - a file missing from the volume → 404
   - Verify: the tests fail, then pass.
+  - Note: `tests/test_invoice_serving.py`, 12 tests. Before the route, the 4 needing it failed
+    (the 404s and sign-in passed with no route, and still do). Rollcall writes the
+    Content-Disposition itself, because Starlette's double-escapes a quote (design 4). The
+    form's invoice frame now opens the file. Suite: 1489.
 
 ## 5. Customer suggestions
 

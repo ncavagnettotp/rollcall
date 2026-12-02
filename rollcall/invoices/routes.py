@@ -7,18 +7,19 @@ are the file and its row written. A refusal shows the Home page's card again wit
 """
 
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from rollcall.db import transaction
 from rollcall.invoices import reading
-from rollcall.invoices.files import store_pdf
+from rollcall.invoices.files import invoice_path, store_pdf
 from rollcall.invoices.reading import ReadInvoice, UnreadablePdf
-from rollcall.invoices.store import read_invoice, save_invoice
+from rollcall.invoices.store import invoice_file, read_invoice, save_invoice
 from rollcall.views.shared import Message
 from rollcall.views.start import StartPage
 from rollcall.views.tire_set import Invoice, TireSetForm, TireSetPage
@@ -111,6 +112,37 @@ def _keep(request: Request, filename: str, pdf: bytes, pages: int, read: ReadInv
             reader=reading.READER_VERSION,
             by=request.state.staff.account_id,
         )
+
+
+@router.get("/invoices/{invoice_id:int}.pdf")
+async def invoice_pdf(request: Request, invoice_id: int):
+    """The stored file exactly as uploaded, shown in the browser under its cleaned name. web.py
+    lets a PDF be shown inside Rollcall's own pages (the invoice beside the form)."""
+    found = await run_in_threadpool(_file, request, invoice_id)
+    if found is None:
+        raise HTTPException(404)
+    path, filename = found
+    headers = {"content-disposition": inline_disposition(filename)}
+    return FileResponse(path, media_type="application/pdf", headers=headers)
+
+
+def inline_disposition(filename: str) -> str:
+    """Show the file in the browser under its name. A plain ASCII name without quotes or
+    backslashes is sent as it is; any other is percent-encoded as filename* (RFC 6266), so
+    nothing in it can end the header's value. (Starlette's own escapes a quote twice.)"""
+    if filename.isascii() and filename.isprintable() and not any(c in filename for c in '"\\'):
+        return f'inline; filename="{filename}"'
+    return f"inline; filename*=utf-8''{quote(filename, safe='')}"
+
+
+def _file(request: Request, invoice_id: int):
+    with request.app.state.pool.connection() as conn:
+        found = invoice_file(conn, invoice_id)
+    if found is None:
+        return None
+    sha256, filename = found
+    path = invoice_path(request.app.state.settings.data_dir, sha256)
+    return (path, filename) if path.is_file() else None  # gone from the volume: not found
 
 
 # --- the form filled from an invoice -------------------------------------------------------------
