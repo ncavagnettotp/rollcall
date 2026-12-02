@@ -1,0 +1,213 @@
+# Tasks: add PDF pre-fill
+
+Specs: `specs/pdf-prefill/spec.md`, `specs/tire-inventory/spec.md`, `specs/audit-history/spec.md`.
+Design: `design.md`. Each behavior is test-first: write the test, see it fail, implement, see it
+pass. "Passes" means `scripts/test.sh` is green (ruff check, ruff format check, pytest). Real
+invoices never leave `samples/private/` and their values are never printed, committed or put in
+the gallery.
+
+## 1. Gallery first (owner review)
+
+- [ ] 1.1 Move the PDF writer out of `scripts/make_sample_invoice.py` into
+  `rollcall/mockups/pdf_writer.py` as `write_pdf(pages) -> bytes`, with several pages (design 11).
+  - Verify: the existing gallery test confirming that the committed `sample-invoice.pdf` is exactly
+    what the script makes still passes, unchanged.
+- [ ] 1.2 Add the view fields and gallery states (design 10), all with invented data:
+  - move the upload card into `components/upload.html` with its optional error
+  - `CustomerMatch` gains `archived`, `chosen`, `url` and `sets`
+  - add `ReturningSet` and `AlreadyUsed`
+  - add the states `start/upload`, `start/upload-error`, `tire-set/from-pdf-returning`,
+    `tire-set/check-in-from-pdf`, `tire-set/from-pdf-already-used`, `tire-set/from-pdf-no-text`
+    and `tire-set/from-pdf-similar-only`
+  - Verify: the gallery tests render every state (no missing value, no dead link, every field
+    labelled), and `from-pdf` looks as approved. Check each new state at 360 and 1280 px, light
+    and dark: no sideways scroll, 0 console errors.
+- [ ] 1.3 Owner reviews the new states in the gallery: the upload card on Home, the suggestions
+  with "Check in this set instead", the check-in-from-invoice form, "already saved from this
+  invoice", the no-text form and the similar-only choice.
+  - Verify: the owner signs each one off, or the requested changes are made and re-shown first.
+    Record any wording the owner changes in the spec before building.
+
+## 2. Reading an invoice
+
+- [ ] 2.1 Write `tests/invoice_pdfs.py`, which builds synthetic invoices from the sample's lines
+  with overrides, and `tests/test_invoice_reading.py` for `read_text` and `extract_text`
+  (design 5, 11):
+  - **The sample invoice** gives exactly the values in the spec's "The sample invoice" scenario.
+  - **Accessories.** `Y / N` → unknown; a single Y or N → yes or no; two answers that disagree
+    → unknown.
+  - **Staggered** gives front 275/35R21, rear 315/30R21 and "Pirelli P Zero". Three sizes give no
+    sizes.
+  - **Wheels.** "on OEM alloys" gives On wheels and "OEM alloys". A notes line with no wheel
+    words leaves Stored empty.
+  - **Page break.** A storage section split over two pages reads the same as on one page.
+  - **Dates.** Only a footer export time and an "Appointment" date give an empty date with the "No
+    invoice date found" message. "Work Order Date" is used when there is no Invoice Date.
+  - **Found twice.** Two different `Work Order #` values give an empty RO.
+  - **Names.** "Kowalczyk, Renata" → Renata / Kowalczyk; "Renata Kowalczyk" → the same; one word
+    → last name only.
+  - **The shop's phone.** The shop's phone in the header block is never taken (design 7).
+  - **No storage section** and **no text** give their messages and empty fields.
+  - Verify: the tests fail. Then implement `rollcall/invoices/reading.py` (add `pypdf`, and set
+    `READER_VERSION = 1`) and verify they pass.
+- [ ] 2.2 In the same test module, test `extract_text`'s limits:
+  - bytes not starting with `%PDF-` → not a PDF
+  - an encrypted PDF (made with `PdfWriter.encrypt`) → password-protected
+  - 51 pages → too long
+  - truncated bytes → couldn't open
+  - text over 1 MB → couldn't open
+  - Verify: the tests fail, then pass once implemented.
+- [ ] 2.3 Local check against the real samples, not committed: a scratchpad script runs
+  `extract_text` and `read_text` over `samples/private/*.pdf`. For each file it prints only
+  whether each field was found, and whether the phone found equals the shop's phone, never the
+  values.
+  - Verify: every field the owner expects is found in all five, and no shop phone is taken. Adjust
+    the end-of-section headings or the label patterns where they miss, adding a synthetic test
+    case for each fix.
+
+## 3. Storing invoices
+
+- [ ] 3.1 Write `tests/test_invoice_schema.py`:
+  - `0003_invoices.sql` creates `invoices` and `stays.invoice_id`, and `pg_trgm` is installed
+  - `sha256` is unique and must be 64 hex characters
+  - pages must be within 1..50
+  - a stay with an unknown `invoice_id` is refused
+  - Verify: the tests fail. Then write the migration and verify they pass.
+- [ ] 3.2 Write `tests/test_invoice_files.py` for `rollcall/invoices/files.py` (design 4), with
+  `DATA_DIR` set to `tmp_path`:
+  - a file is stored at `invoices/<2 hex>/<sha256>.pdf` with the same bytes
+  - storing it twice keeps one file
+  - two threads storing the same bytes at once leave one complete file
+  - no temporary files are left behind
+  - file names are cleaned (path parts, control characters, 200 characters)
+  - Verify: the tests fail, then pass.
+- [ ] 3.3 Write the store tests:
+  - `save_invoice` returns the same id for the same bytes, including from two connections at once
+  - a lower `reader` is replaced by the current one and an equal one is not
+  - `uploaded_by` is the first uploader
+  - Verify: the tests fail, then pass.
+
+## 4. Upload and serving
+
+- [ ] 4.1 Write `tests/test_invoice_upload.py` against the app (add `python-multipart`; design 3):
+  - **The sample** → 303 to `/invoices/{id}/new-set`, and the form shows "Read from invoice
+    900123. Check every value before saving." with the invoice beside it.
+  - **Refusals.** Each one in the spec gives its status and message on the Home page's card:
+    not a PDF, a `.docx`, over 10 MiB (by header and by a lying header), 51 pages, encrypted,
+    damaged, no file.
+  - **A refusal stores nothing:** no row and no file.
+  - **Signed out:** the upload is sent to sign in.
+  - **Abandoned upload.** Uploading and then going elsewhere adds no customer, set, stay or
+    history.
+  - Verify: the tests fail. Then implement the upload route and the Home page card, and verify
+    they pass.
+- [ ] 4.2 Write tests for `GET /invoices/{id}.pdf`:
+  - the bytes are exactly as uploaded, with `application/pdf`, inline and the cleaned name
+  - the frame-friendly security policy is sent
+  - signed out → sign in
+  - an unknown id → 404
+  - a file missing from the volume → 404
+  - Verify: the tests fail, then pass.
+
+## 5. Customer suggestions
+
+- [ ] 5.1 Write `tests/test_customer_suggestions.py` (design 6):
+  - **Strong matches.** Same phone, same email (any case) and same name are exact and chosen in
+    advance, exact ones first.
+  - **Must be suggested, not chosen:** "Kowalcyzk, Renata", "Kowalczyk Renata", "Renata
+    Kowalczyk-Brooks" and "Renatta Kowalczyk".
+  - **Must not be suggested:** another "Renata" with a different last name, and "Kowal".
+  - **Archived** customers are listed, archived, and never chosen.
+  - **At most 5** are listed.
+  - **Checked-out sets** are listed under a customer that can be chosen, matching ones first.
+    Sets in the shop and archived sets are not listed.
+  - Verify: the tests fail. Then implement the query and tune the threshold until they pass.
+    Record the final threshold in design 6.
+
+## 6. Saving from an invoice
+
+- [ ] 6.1 Write `tests/test_new_set_from_invoice.py` for every scenario of "Saving a new set from
+  an invoice", plus these:
+  - **Similar only, no choice:** the "Choose the customer" message.
+  - **New customer without a phone:** "Enter a phone number."
+  - **The invoice stays beside the form** on every refused save.
+  - **History.** The new set's history includes "Checked in at Rack B3, RO 48213, invoice 900123"
+    by the staff member. The stay links the invoice.
+  - **Two staff save from the same invoice.** One is refused with the "already saved" card and
+    its link to the set. "Save anyway" adds a second set. Also run it with two threads at once:
+    exactly one is refused.
+  - Verify: the tests fail. Then implement the new-set routes (design 8), with
+    `store.insert_tire_set` and `start_stay` taking `invoice_id`. Verify they pass, with the
+    existing tire set tests still green.
+- [ ] 6.2 Write `tests/test_check_in_from_invoice.py` for every scenario of "Checking a returning
+  set in from an invoice", plus these:
+  - **The message** names exactly the changed fields, or says nothing differs.
+  - **A blank never wipes:** an invoice without a VIN keeps the stored VIN, and an untouched
+    `Y / N` keeps a stored Yes.
+  - **Archived set, archived customer, a set already in the shop:** each is refused with its
+    existing message.
+  - **Two staff check the same set in at the same moment (threads):** exactly one stay, and only
+    one set of history lines.
+  - Verify: the tests fail. Then implement the routes, reusing the edit and check-in locks and
+    messages, and verify they pass.
+- [ ] 6.3 Update the history wording (design 9) and `tests/test_history_wording.py`:
+  - "Checked in at Rack B3, RO 48213, invoice 900123"
+  - "Checked in, RO 48213, invoice 900123"
+  - old rows without an invoice read as before
+  - Verify: the tests fail, then pass.
+- [ ] 6.4 The tire set page's stays show "Invoice <n>" linking to `/invoices/{id}.pdf` (the
+  tire-inventory delta).
+  - Verify: a test opens a set with one stay from an invoice and one by hand and finds the link
+    only on the first.
+
+## 7. Running stack
+
+- [ ] 7.1 Rebuild and start the stack on a throwaway copy (`docker compose -p rollcall-walk`, port
+  8091, random secrets set in the shell). In a browser as signed-in staff:
+  - upload the sample invoice and save a new customer and set
+  - upload it again, choose "Check in this set instead" (after checking the set out) and save
+  - try each refusal
+  - check the page at 360 and 1280 px, light and dark
+  - Verify: everything behaves as in the specs, with 0 console errors, no sideways scroll and
+    clean `docker compose logs app`. The PDF shows beside the form on desktop. The stored file is
+    under `/data/invoices/` in the container and survives `docker compose -p rollcall-walk up -d
+    --force-recreate`.
+- [ ] 7.2 Concurrency on the running stack: two sessions (separate cookie jars, an `Origin`
+  header) upload the same PDF and save new sets from it at the same time, 10 rounds. Then two
+  sessions press save on "Check in this set instead" for the same set, 10 rounds.
+  - Verify: one file and one invoice row. Per round, one save is accepted and the other gets the
+    "already saved" card, or "Already checked in". Never two open stays. The history row count is
+    as expected, and the logs are clean.
+- [ ] 7.3 Timing: on the 5,000-customer scratch database from the last change, time the upload of
+  the sample (reading and suggestions) and the opening of the form.
+  - Verify: each takes under 1 s. If the suggestions take over 0.2 s, add a `gin_trgm_ops` index
+    in a new migration and measure again.
+
+## 8. What to try (shop owner, in a browser)
+
+- [ ] 8.1 Owner sign-off:
+  1. Run `docker compose up -d --build` and sign in. Home has "Start from an invoice".
+  2. Choose a photo or any non-PDF file and press Read the invoice. The card says it isn't a PDF.
+  3. Upload a real invoice from Protractor for a customer who isn't in Rollcall yet. Check the
+     form against the invoice beside it: customer, vehicle, VIN, plate, RO, date, size, brand,
+     accessories. The storage location, season and notes are empty.
+  4. Type a rack and save. The set's page shows In shop, and its stay links to the invoice. Open
+     it.
+  5. Open the customer. Their history shows the customer, the set and "Checked in at <rack>, RO
+     <n>, invoice <n>" with your name.
+  6. Check the set out. Upload the same invoice again: the customer is suggested and already
+     chosen, with the set listed under them. Press "Check in this set instead", change nothing,
+     and save. The set has a second stay with the invoice.
+  7. Upload an invoice for an existing customer whose name you misspell in Protractor, or use one
+     with a different phone. Rollcall suggests them but doesn't choose them until you do.
+  8. In a private window signed in as someone else, open the same invoice's form. Save in one
+     window, then in the other. The second says who already saved a set from it and offers Save
+     anyway.
+  9. Upload an invoice and leave without saving. Nothing appears in any customer's history.
+  10. Look at the new screens you approved in the gallery. The real pages match them.
+
+## Workflow follow-up
+
+- After owner sign-off: `openspec archive add-pdf-prefill`, then verify that
+  `openspec/specs/pdf-prefill` exists and `tire-inventory` and `audit-history` have the changed
+  requirements. Then tick 5.5 in `plan-rollcall-rewrite/tasks.md`.
