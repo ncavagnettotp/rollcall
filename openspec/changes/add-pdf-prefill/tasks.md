@@ -31,11 +31,13 @@ the gallery.
     the card only from task 4.1. `from-pdf` now leaves the season empty and TPMS Unknown, as the
     spec says. On a throwaway stack, 9 states (the 7 new ones, `from-pdf` and the dashboard),
     each at 360 and 1280 px, light and dark: 36 views, 0 problems.
-- [ ] 1.3 Owner reviews the new states in the gallery: the upload card on Home, the suggestions
+- [x] 1.3 Owner reviews the new states in the gallery: the upload card on Home, the suggestions
   with "Check in this set instead", the check-in-from-invoice form, "already saved from this
   invoice", the no-text form and the similar-only choice.
   - Verify: the owner signs each one off, or the requested changes are made and re-shown first.
     Record any wording the owner changes in the spec before building.
+  - Note: signed off by the owner on 2026-12-01, all seven new states as shown, plus `from-pdf`
+    with the season empty and TPMS sensors Unknown. No wording changed.
 
 ## 2. Reading an invoice
 
