@@ -64,13 +64,16 @@ the gallery.
   - Note: 30 tests, all through real PDFs except the no-label text. pypdf 7.2.0. Labels sit in
     the middle of a line (the columns share it), and the customer's phone and email are the
     indented lines under `Bill To`. Design 5 and 7 now say so.
-- [ ] 2.2 In the same test module, test `extract_text`'s limits:
+- [x] 2.2 In the same test module, test `extract_text`'s limits:
   - bytes not starting with `%PDF-` → not a PDF
   - an encrypted PDF (made with `PdfWriter.encrypt`) → password-protected
   - 51 pages → too long
   - truncated bytes → couldn't open
   - text over 1 MB → couldn't open
   - Verify: the tests fail, then pass once implemented.
+  - Note: `extract_text` raises `UnreadablePdf` with the spec's message. A PDF that opens
+    without a password (locked only against printing or changes) is read, not refused. The 1 MB
+    text limit is tested by lowering it. 12 tests.
 - [ ] 2.3 Local check against the real samples, not committed: a scratchpad script runs
   `extract_text` and `read_text` over `samples/private/*.pdf`. For each file it prints only
   whether each field was found, and whether the phone found equals the shop's phone, never the

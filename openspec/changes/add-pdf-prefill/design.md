@@ -112,7 +112,9 @@ and each stops the request:
 3. **Not a PDF.** The bytes must start with `%PDF-`. The browser's content type and the file
    name are not trusted (422).
 4. **pypdf.** It runs in a worker thread (`run_in_threadpool`) with `strict=False`:
-   - encrypted → the password message
+   - needs a password to open → the password message. A PDF locked only against printing or
+     changes (an owner password, with an empty user password) opens without one, so it is read.
+   - no pages → the "couldn't open" message
    - pages outside 1..50 → the pages message
    - any exception → the "couldn't open" message
    - more than 1 MB of extracted text → also "couldn't open"

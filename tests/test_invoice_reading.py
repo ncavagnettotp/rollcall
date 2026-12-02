@@ -5,14 +5,22 @@ cases go through a real PDF and pypdf's layout text, to prove the rules hold for
 actually produces.
 """
 
+import io
+
 import pytest
 
 from rollcall.invoices.reading import (
+    DAMAGED,
+    MAX_TEXT,
     NO_DATE,
     NO_STORAGE,
     NO_TEXT,
+    NOT_A_PDF,
+    PASSWORD_PROTECTED,
     READER_VERSION,
+    TOO_MANY_PAGES,
     ReadInvoice,
+    UnreadablePdf,
     extract_text,
     read_text,
 )
@@ -253,3 +261,76 @@ def test_text_without_any_invoice_labels():
     assert found.customer == CustomerInput("", "", "", "")
     assert found.tire_set == TireSetInput()
     assert NO_STORAGE in found.messages and NO_DATE in found.messages
+
+
+# --- what extract_text refuses (spec: Uploading an invoice; design.md decision 3) ---------------
+
+
+def encrypted(pdf: bytes, user_password: str) -> bytes:
+    from pypdf import PdfReader, PdfWriter
+
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf)))
+    writer.encrypt(user_password, owner_password="owner-secret", algorithm="RC4-128")
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def refused(pdf: bytes) -> str:
+    with pytest.raises(UnreadablePdf) as raised:
+        extract_text(pdf)
+    return str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"\x89PNG\r\n\x1a\n" + b"\x00" * 100,  # a photo
+        b"PK\x03\x04" + b"\x00" * 100,  # a Word file renamed to .pdf
+        b"",
+        b"  %PDF-1.4 not at the very start",
+    ],
+)
+def test_not_a_pdf(content):
+    assert refused(content) == NOT_A_PDF
+    assert NOT_A_PDF == "This file isn't a PDF. Choose the invoice PDF exported from Protractor."
+
+
+def test_password_protected():
+    assert refused(encrypted(invoice_pdf(), "open-sesame")) == PASSWORD_PROTECTED
+    assert PASSWORD_PROTECTED == (
+        "This PDF is password-protected. Export it again from Protractor without a password."
+    )
+
+
+def test_locked_only_against_changes_is_read():
+    """No password to open it, only to change or print it: it opens, so it is read."""
+    assert read(encrypted(invoice_pdf(), "")) == read(invoice_pdf())
+
+
+def test_more_than_fifty_pages():
+    assert refused(empty_pdf(51)) == TOO_MANY_PAGES
+    assert TOO_MANY_PAGES == (
+        "This PDF has more than 50 pages. Export the invoice on its own and try again."
+    )
+    assert extract_text(empty_pdf(50)).pages == 50
+
+
+@pytest.mark.parametrize("keep", [16, 200, 0.5])
+def test_damaged(keep):
+    pdf = invoice_pdf()
+    cut = pdf[: int(len(pdf) * keep) if isinstance(keep, float) else keep]
+    assert refused(cut) == DAMAGED
+    assert DAMAGED == (
+        "Rollcall couldn't open this PDF. Export it again from Protractor and try again."
+    )
+
+
+def test_garbage_after_the_header():
+    assert refused(b"%PDF-1.4\n" + bytes(range(256)) * 40) == DAMAGED
+
+
+def test_too_much_text(monkeypatch):
+    assert MAX_TEXT == 1_000_000
+    monkeypatch.setattr("rollcall.invoices.reading.MAX_TEXT", 500)
+    assert refused(invoice_pdf()) == DAMAGED

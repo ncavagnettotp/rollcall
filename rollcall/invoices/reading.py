@@ -31,6 +31,21 @@ NO_STORAGE = (
 NO_DATE = "No invoice date found. Enter the check-in date."
 
 
+MAX_PAGES = 50
+MAX_TEXT = 1_000_000  # characters of extracted text; an invoice has a few thousand
+
+NOT_A_PDF = "This file isn't a PDF. Choose the invoice PDF exported from Protractor."
+PASSWORD_PROTECTED = (
+    "This PDF is password-protected. Export it again from Protractor without a password."
+)
+TOO_MANY_PAGES = "This PDF has more than 50 pages. Export the invoice on its own and try again."
+DAMAGED = "Rollcall couldn't open this PDF. Export it again from Protractor and try again."
+
+
+class UnreadablePdf(ValueError):
+    """The upload is refused; the message tells staff what to do."""
+
+
 @dataclass(frozen=True)
 class ExtractedText:
     text: str  # every page's layout text, joined by newlines
@@ -38,10 +53,33 @@ class ExtractedText:
 
 
 def extract_text(pdf: bytes) -> ExtractedText:
-    """The PDF's text, laid out as on the page."""
-    reader = PdfReader(io.BytesIO(pdf), strict=False)
-    pages = [page.extract_text(extraction_mode="layout") or "" for page in reader.pages]
-    return ExtractedText("\n".join(pages), len(pages))
+    """The PDF's text, laid out as on the page. Refuses, with UnreadablePdf, anything that is
+    not a PDF (by its first bytes, whatever its name or type), needs a password to open, has no
+    pages or more than 50, can't be read, or holds more text than any invoice would. A PDF
+    locked only against printing or changes opens without a password, so it is read."""
+    if not pdf.startswith(b"%PDF-"):
+        raise UnreadablePdf(NOT_A_PDF)
+    try:
+        reader = PdfReader(io.BytesIO(pdf), strict=False)
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise UnreadablePdf(PASSWORD_PROTECTED)
+        count = len(reader.pages)
+        if count > MAX_PAGES:
+            raise UnreadablePdf(TOO_MANY_PAGES)
+        if count == 0:
+            raise UnreadablePdf(DAMAGED)
+        pages, size = [], 0
+        for page in reader.pages:
+            text = page.extract_text(extraction_mode="layout") or ""
+            size += len(text)
+            if size > MAX_TEXT:
+                raise UnreadablePdf(DAMAGED)
+            pages.append(text)
+    except UnreadablePdf:
+        raise
+    except Exception:  # anything pypdf trips over: a damaged or hostile file
+        raise UnreadablePdf(DAMAGED) from None
+    return ExtractedText("\n".join(pages), count)
 
 
 @dataclass(frozen=True)
