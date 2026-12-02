@@ -278,10 +278,13 @@ class LockedAccount:
 def lock_accounts(conn: psycopg.Connection, account_ids: list[int]) -> dict[int, LockedAccount]:
     """Lock these account rows until the transaction ends, always in id order, so two admin
     actions on the same pair of accounts wait for each other instead of deadlocking."""
+    # No join: a row locked after waiting is re-read as the other transaction left it, but a
+    # joined row is not, so a joined name would be the old changer's or missing. A subquery is
+    # evaluated against the row as it now is.
     rows = conn.execute(
-        "SELECT a.id, a.name, a.is_admin, a.active, a.version, c.name, a.changed_at"
-        " FROM staff_accounts a LEFT JOIN staff_accounts c ON c.id = a.changed_by"
-        " WHERE a.id = ANY(%s) ORDER BY a.id FOR UPDATE OF a",
+        "SELECT a.id, a.name, a.is_admin, a.active, a.version,"
+        " (SELECT c.name FROM staff_accounts c WHERE c.id = a.changed_by), a.changed_at"
+        " FROM staff_accounts a WHERE a.id = ANY(%s) ORDER BY a.id FOR UPDATE",
         (sorted(set(account_ids)),),
     ).fetchall()
     return {row[0]: LockedAccount(*row) for row in rows}
@@ -369,8 +372,10 @@ def lock_settings(conn: psycopg.Connection) -> LockedSettings:
     """The shop's settings row, locked until the transaction ends."""
     return LockedSettings(
         *conn.execute(
-            "SELECT s.too_long_months, s.version, c.name, s.changed_at FROM shop_settings s"
-            " LEFT JOIN staff_accounts c ON c.id = s.changed_by WHERE s.id = 1 FOR UPDATE OF s"
+            # A subquery, not a join: see lock_accounts.
+            "SELECT s.too_long_months, s.version,"
+            " (SELECT c.name FROM staff_accounts c WHERE c.id = s.changed_by), s.changed_at"
+            " FROM shop_settings s WHERE s.id = 1 FOR UPDATE"
         ).fetchone()
     )
 
