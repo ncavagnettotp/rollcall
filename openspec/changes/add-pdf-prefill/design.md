@@ -228,22 +228,34 @@ phrases, notes copied from the invoice, and the today fallback.
 ones too. It returns at most 5 rows with an `exact` flag:
 
 - **Exact.** Any phone digits match (`phone_digits` array overlap, as in `find_duplicates`), or
-  the email matches ignoring case, or the name matches ignoring case and spaces.
-- **Similar.** `similarity(lower(first_name || ' ' || last_name), lower(:name)) >= 0.45`, or the
-  same with first and last swapped.
+  the email matches ignoring case, or the first and last names each match ignoring case (the
+  invoice's spaces are collapsed first). A phone that isn't a full number matches no one.
+- **Similar.** `similarity(lower(first_name || ' ' || last_name), lower(:name)) >= 0.45`.
+  Trigram similarity compares the words in any order, so "Kowalczyk Renata" (first and last
+  swapped) scores 1.0 against Renata Kowalczyk. No separate swapped clause is needed.
 - **Order.** Exact matches first, then by similarity, then by last name and first name.
 
-The threshold, 0.45, is a starting point. The task that tests it lists names that must match
-(one letter swapped or missing, swapped order, a hyphenated last name) and names that must not
-(a shared first name only). The number is tuned to those cases.
+**The threshold stays 0.45** (`store.SIMILAR_NAME`). Measured against Renata Kowalczyk:
+
+| Must be suggested | Score | Must not be suggested | Score |
+|---|---|---|---|
+| Renatta Kowalczyk | 0.84 | Renata Novak | 0.30 |
+| Renata Kowalczyk-Brooks | 0.71 | Renata Nowicki | 0.28 |
+| Renata Kowalcyzk | 0.62 | Adam Kowal | 0.22 |
+| Kowalczyk Renata | 1.00 | | |
+
+The task's "Kowal" case is read as a customer whose last name only starts the same (Adam Kowal).
+"Renata Kowal" would score 0.67 and be suggested, which is fine: it is advice only.
 
 **Pre-choosing.** The first exact suggestion that is not archived is chosen in advance. Only
-similar matches means nothing is chosen. No suggestions at all means New customer is chosen.
+similar matches means nothing is chosen. No suggestions at all means New customer is chosen. So
+an archived exact match alone chooses nothing, and staff choose New customer themselves.
 
 **Checked-out sets** of each suggestion that can be chosen are listed under it, by
 `checked_out_sets(conn, customer_ids, read)`. A set is marked "Matches the invoice" when its size
-digits contain the invoice's front size digits, or its VIN equals the invoice's VIN. Matching
-sets are listed first, then the most recently checked out.
+digits contain the invoice's front size digits (front or rear), or its VIN equals the invoice's
+VIN. Matching sets are listed first, then the most recently checked out. Its "Check in this set
+instead" link is `/invoices/{id}/sets/{set_id}/check-in`, whose route is task 6.2.
 
 **No index.** At about 5,000 customers a sequential `similarity()` scan is a few milliseconds
 (task 6.3 of `add-customers-and-tire-inventory` measured far heavier search

@@ -135,8 +135,8 @@ def test_the_sample_opens_the_form_filled_from_it(browser, client, data_dir):
         "OEM alloys",
     ):
         assert f'value="{value}"' in page, value
-    # Nobody is suggested yet (task 5.1), so New customer is chosen.
-    assert re.search(r'value="new" required checked', page)
+    # Who is suggested and chosen: tests/test_customer_suggestions.py (other tests' customers
+    # may match the sample here).
 
     sha256 = hashlib.sha256(pdf).hexdigest()
     assert invoice_path(data_dir, sha256).read_bytes() == pdf

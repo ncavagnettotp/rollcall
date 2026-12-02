@@ -16,13 +16,28 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from rollcall.db import transaction
+from rollcall.inventory.pages import customer_url
 from rollcall.invoices import reading
 from rollcall.invoices.files import invoice_path, store_pdf
 from rollcall.invoices.reading import ReadInvoice, UnreadablePdf
-from rollcall.invoices.store import invoice_file, read_invoice, save_invoice
+from rollcall.invoices.store import (
+    CheckedOutSet,
+    Suggestion,
+    checked_out_sets,
+    invoice_file,
+    read_invoice,
+    save_invoice,
+    suggest_customers,
+)
 from rollcall.views.shared import Message
 from rollcall.views.start import StartPage
-from rollcall.views.tire_set import Invoice, TireSetForm, TireSetPage
+from rollcall.views.tire_set import (
+    CustomerMatch,
+    Invoice,
+    ReturningSet,
+    TireSetForm,
+    TireSetPage,
+)
 from rollcall.web import render
 
 router = APIRouter()
@@ -163,12 +178,42 @@ def read_messages(read: ReadInvoice) -> tuple[Message, ...]:
     return (*messages, *(Message(text, kinds[text]) for text in read.messages))
 
 
+def customer_matches(
+    invoice_id: int, suggestions: list[Suggestion], sets: dict[int, list[CheckedOutSet]]
+) -> tuple[CustomerMatch, ...]:
+    """The Customer card's suggestions, each with the checked-out sets the invoice could check
+    in instead (none for an archived customer, who can't be chosen)."""
+    url = invoice_url(invoice_id)
+    return tuple(
+        CustomerMatch(
+            id=str(found.id),
+            name=found.name,
+            phones=found.phones,
+            url=customer_url(found.id),
+            archived=found.archived,
+            sets=tuple(
+                ReturningSet(s.name, f"{url}/sets/{s.id}/check-in", s.matches_invoice)
+                for s in sets.get(found.id, ())
+            ),
+        )
+        for found in suggestions
+    )
+
+
+def chosen_in_advance(suggestions: list[Suggestion]) -> str:
+    """The first exact suggestion that can be chosen; nothing when there are only similar names
+    (staff must choose); New customer when nobody was suggested."""
+    if not suggestions:
+        return "new"
+    return next((str(s.id) for s in suggestions if s.exact and not s.archived), "")
+
+
 @router.get("/invoices/{invoice_id:int}/new-set")
 async def new_set_from_invoice(request: Request, invoice_id: int):
     found = await run_in_threadpool(_read, request, invoice_id)
     if found is None:
         raise HTTPException(404)
-    filename, read = found
+    filename, read, suggestions, sets = found
     url = invoice_url(invoice_id)
     form = TireSetForm(
         heading="New tire set from an invoice",
@@ -179,7 +224,8 @@ async def new_set_from_invoice(request: Request, invoice_id: int):
         check_in=read.check_in,
         invoice=Invoice(filename, f"{url}.pdf", read.invoice_number),
         new_customer=read.customer,
-        customer_choice="new",  # suggestions come with add-pdf-prefill task 5.1
+        customer_matches=customer_matches(invoice_id, suggestions, sets),
+        customer_choice=chosen_in_advance(suggestions),
     )
     page = TireSetPage(
         title=form.heading,
@@ -197,6 +243,14 @@ async def new_set_from_invoice(request: Request, invoice_id: int):
     return render(request, "pages/tire_set.html", {"page": page})
 
 
-def _read(request: Request, invoice_id: int) -> tuple[str, ReadInvoice] | None:
+def _read(request: Request, invoice_id: int):
+    """The invoice's name and what was read, the customers it suggests and their checked-out
+    sets; None when there is no such invoice."""
     with request.app.state.pool.connection() as conn:
-        return read_invoice(conn, invoice_id)
+        found = read_invoice(conn, invoice_id)
+        if found is None:
+            return None
+        filename, read = found
+        suggestions = suggest_customers(conn, read)
+        can_choose = [s.id for s in suggestions if not s.archived]
+        return filename, read, suggestions, checked_out_sets(conn, can_choose, read)
