@@ -68,6 +68,7 @@
         <fieldset class="rc-card">
           <legend class="rc-sr">Customer</legend>
           {{ card_head("user", "Customer", "blue") }}
+          {% if e.get("customer") %}<p><small id="e-customer" class="rc-error" role="alert">{{ e.get("customer") }}</small></p>{% endif %}
           {% for match in form.customer_matches %}
           <div class="rc-match">
             <label class="rc-option"><input type="radio" name="customer" value="{{ match.id }}" required
@@ -90,12 +91,12 @@
           {% endfor %}
           <label class="rc-option"><input type="radio" name="customer" value="new" required{% if form.customer_choice == "new" %} checked{% endif %}> <span>New customer from the invoice:</span></label>
           <div class="rc-pair">
-            {{ field("first_name", "First name", form.new_customer.first_name) }}
-            {{ field("last_name", "Last name", form.new_customer.last_name) }}
+            {{ field("first_name", "First name", form.new_customer.first_name, error=e.get("first_name")) }}
+            {{ field("last_name", "Last name", form.new_customer.last_name, error=e.get("last_name")) }}
           </div>
           <div class="rc-pair">
-            {{ field("phone", "Phone", form.new_customer.phone, type="tel") }}
-            {{ field("email", "Email", form.new_customer.email, type="email") }}
+            {{ field("phone", "Phone", form.new_customer.phone, type="tel", error=e.get("phone")) }}
+            {{ field("email", "Email", form.new_customer.email, type="email", error=e.get("email")) }}
           </div>
         </fieldset>
         {% endif %}

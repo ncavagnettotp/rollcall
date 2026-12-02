@@ -6,17 +6,22 @@ arrives), then the multipart form, then the file itself (pypdf, in a worker thre
 are the file and its row written. A refusal shows the Home page's card again with what to do.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
+from rollcall.accounts import store as account_store
 from rollcall.db import transaction
-from rollcall.inventory.pages import customer_url
+from rollcall.inventory import rules, store
+from rollcall.inventory.customers import archived_message
+from rollcall.inventory.pages import customer_url, set_url
+from rollcall.inventory.tire_sets import checked_in_message, typed_check_in, typed_set
 from rollcall.invoices import reading
 from rollcall.invoices.files import invoice_path, store_pdf
 from rollcall.invoices.reading import ReadInvoice, UnreadablePdf
@@ -25,20 +30,28 @@ from rollcall.invoices.store import (
     Suggestion,
     checked_out_sets,
     invoice_file,
+    invoice_uses,
+    last_use,
+    lock_invoice,
     read_invoice,
     save_invoice,
     suggest_customers,
 )
-from rollcall.views.shared import Message
+from rollcall.views.customer import CustomerInput as NewCustomer
+from rollcall.views.shared import Link, Message
 from rollcall.views.start import StartPage
 from rollcall.views.tire_set import (
+    AlreadyUsed,
+    CheckInInput,
+    CustomerInput,
     CustomerMatch,
     Invoice,
     ReturningSet,
     TireSetForm,
+    TireSetInput,
     TireSetPage,
 )
-from rollcall.web import render
+from rollcall.web import read_form, render, values_need_fixing
 
 router = APIRouter()
 
@@ -208,26 +221,48 @@ def chosen_in_advance(suggestions: list[Suggestion]) -> str:
     return next((str(s.id) for s in suggestions if s.exact and not s.archived), "")
 
 
-@router.get("/invoices/{invoice_id:int}/new-set")
-async def new_set_from_invoice(request: Request, invoice_id: int):
-    found = await run_in_threadpool(_read, request, invoice_id)
-    if found is None:
-        raise HTTPException(404)
-    filename, read, suggestions, sets = found
+@dataclass(frozen=True)
+class Opened:
+    """An invoice as its form needs it: its file name, what was read, the customers it suggests
+    and their checked-out sets, and how many stays it is attached to now."""
+
+    filename: str
+    read: ReadInvoice
+    suggestions: list[Suggestion]
+    sets: dict[int, list[CheckedOutSet]]
+    uses: int
+
+
+def new_set_form(
+    invoice_id: int,
+    opened: Opened,
+    *,
+    values: TireSetInput,
+    check_in: CheckInInput,
+    new_customer: CustomerInput,
+    choice: str,
+    seen_uses: int,
+    **changes,
+) -> TireSetForm:
     url = invoice_url(invoice_id)
-    form = TireSetForm(
+    return TireSetForm(
         heading="New tire set from an invoice",
         action_url=f"{url}/new-set",
         cancel_url="/",
         submit_label="Save and check in",
-        values=read.tire_set,
-        check_in=read.check_in,
-        invoice=Invoice(filename, f"{url}.pdf", read.invoice_number),
-        new_customer=read.customer,
-        customer_matches=customer_matches(invoice_id, suggestions, sets),
-        customer_choice=chosen_in_advance(suggestions),
+        values=values,
+        check_in=check_in,
+        invoice=Invoice(opened.filename, f"{url}.pdf", opened.read.invoice_number),
+        new_customer=new_customer,
+        customer_matches=customer_matches(invoice_id, opened.suggestions, opened.sets),
+        customer_choice=choice,
+        hidden=(("seen_uses", str(seen_uses)),),
+        **changes,
     )
-    page = TireSetPage(
+
+
+def new_set_page(form: TireSetForm, messages: tuple[Message, ...]) -> TireSetPage:
+    return TireSetPage(
         title=form.heading,
         customer=None,  # not known until staff choose one
         status=None,
@@ -237,20 +272,149 @@ async def new_set_from_invoice(request: Request, invoice_id: int):
         current_stay=None,
         past_stays=(),
         actions=(),
-        messages=read_messages(read),
+        messages=messages,
         form=form,
     )
-    return render(request, "pages/tire_set.html", {"page": page})
 
 
-def _read(request: Request, invoice_id: int):
-    """The invoice's name and what was read, the customers it suggests and their checked-out
-    sets; None when there is no such invoice."""
+@router.get("/invoices/{invoice_id:int}/new-set")
+async def new_set_from_invoice(request: Request, invoice_id: int):
+    opened = await run_in_threadpool(_open, request, invoice_id)
+    read = opened.read
+    form = new_set_form(
+        invoice_id,
+        opened,
+        values=read.tire_set,
+        check_in=read.check_in,
+        new_customer=read.customer,
+        choice=chosen_in_advance(opened.suggestions),
+        seen_uses=opened.uses,  # a save from it after this asks first (decision 8)
+    )
+    return render(request, "pages/tire_set.html", {"page": new_set_page(form, read_messages(read))})
+
+
+def _open(request: Request, invoice_id: int) -> Opened:
     with request.app.state.pool.connection() as conn:
         found = read_invoice(conn, invoice_id)
         if found is None:
-            return None
+            raise HTTPException(404)
         filename, read = found
         suggestions = suggest_customers(conn, read)
         can_choose = [s.id for s in suggestions if not s.archived]
-        return filename, read, suggestions, checked_out_sets(conn, can_choose, read)
+        sets = checked_out_sets(conn, can_choose, read)
+        return Opened(filename, read, suggestions, sets, invoice_uses(conn, invoice_id))
+
+
+# --- saving a new set from it -------------------------------------------------------------------
+
+CHOOSE = "Choose the customer: one of these, or New customer from the invoice."
+FORM_BYTES = 16384  # as the New tire set form, plus the customer's four fields
+FORM_FIELDS = 50
+
+
+@dataclass(frozen=True)
+class Typed:
+    """The posted form, as typed."""
+
+    values: TireSetInput
+    check_in: CheckInInput
+    customer: CustomerInput  # the New customer fields
+    choice: str  # a customer id, "new", or "" (none chosen)
+    seen_uses: int  # stays with this invoice when the form was opened
+    confirm: bool  # "Save anyway"
+
+
+def typed_form(form: dict[str, str]) -> Typed:
+    seen = form.get("seen_uses", "")
+    return Typed(
+        values=typed_set(form),
+        check_in=typed_check_in(form),
+        customer=CustomerInput(
+            form.get("first_name", ""),
+            form.get("last_name", ""),
+            form.get("phone", ""),
+            form.get("email", ""),
+        ),
+        choice=form.get("customer", ""),
+        seen_uses=int(seen) if seen.isdigit() and len(seen) < 10 else 0,
+        confirm=form.get("confirm") == "1",
+    )
+
+
+@router.post("/invoices/{invoice_id:int}/new-set")
+async def save_new_set_from_invoice(request: Request, invoice_id: int):
+    """Add the set (and the new customer, if chosen), checked in with the invoice attached; or
+    show the form again, beside the invoice, saying why not."""
+    typed = typed_form(await read_form(request, max_bytes=FORM_BYTES, max_fields=FORM_FIELDS))
+    result = await run_in_threadpool(_save_new_set, request, invoice_id, typed)
+    if isinstance(result, Response):
+        return result
+    seen_uses, status, messages, changes = result
+    opened = await run_in_threadpool(_open, request, invoice_id)
+    form = new_set_form(
+        invoice_id,
+        opened,
+        values=typed.values,
+        check_in=typed.check_in,
+        new_customer=typed.customer,
+        choice=typed.choice,
+        seen_uses=seen_uses,
+        **changes,
+    )
+    return render(request, "pages/tire_set.html", {"page": new_set_page(form, messages)}, status)
+
+
+def _checked(typed: Typed, today):
+    """The set, its stay and the new customer (when chosen) as they will be saved, and every
+    mistake by field name. The new customer's one phone field is `phone`."""
+    values, errors = rules.check_tire_set(typed.values)
+    stay, stay_errors = rules.check_stay(typed.check_in, today)
+    errors |= stay_errors
+    customer = None
+    if typed.choice == "new":
+        c = typed.customer
+        customer, customer_errors = rules.check_customer(
+            NewCustomer(c.first_name, c.last_name, (c.phone,), c.email, "")
+        )
+        for name, message in customer_errors.items():
+            errors["phone" if name.startswith("phones-") else name] = message
+    elif not (typed.choice.isdigit() and len(typed.choice) < 19):
+        errors["customer"] = CHOOSE
+    return values, stay, customer, errors
+
+
+def _save_new_set(request: Request, invoice_id: int, typed: Typed):
+    """Save and return the redirect to the new set; or return what the form must say instead:
+    (seen_uses, status, messages, form changes)."""
+    staff = request.state.staff
+    settings = request.app.state.settings
+    with transaction(request.app.state.pool) as conn:
+        today = store.shop_today(conn, settings.shop_timezone.key)
+        values, stay, new_customer, errors = _checked(typed, today)
+        customer_id = None
+        if not errors and new_customer is None:
+            customer = store.lock_customer(conn, int(typed.choice))
+            if customer is None:
+                errors["customer"] = CHOOSE
+            elif customer.archived:
+                text = archived_message(customer.name)["text"]
+                return typed.seen_uses, 409, (Message(text, "error"),), {}
+            else:
+                customer_id = customer.id
+        if errors:
+            summary = Message(values_need_fixing(len(errors), "the set can be saved"), "error")
+            return typed.seen_uses, 422, (summary,), {"errors": errors}
+        uses = lock_invoice(conn, invoice_id)  # after the customer: the lock order
+        if uses is None:
+            raise HTTPException(404)
+        if uses > typed.seen_uses and not typed.confirm:
+            last = last_use(conn, invoice_id)
+            used = AlreadyUsed(last.by, last.at, Link(last.set_name, set_url(last.tire_set_id)))
+            return uses, 409, (), {"already_used": used}
+        if new_customer is not None:
+            customer_id = store.insert_customer(conn, new_customer, by=staff.account_id)
+        tire_set_id = store.insert_tire_set(
+            conn, customer_id, values, stay, by=staff.account_id, invoice_id=invoice_id
+        )
+        account_store.set_flash(conn, staff.session_token, [checked_in_message(stay)])
+    return RedirectResponse(set_url(tire_set_id), status_code=303)

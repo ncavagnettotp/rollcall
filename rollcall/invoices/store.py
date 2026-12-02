@@ -1,6 +1,7 @@
 """All SQL for uploaded invoices (add-pdf-prefill design.md decisions 2 and 4)."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -149,3 +150,46 @@ def checked_out_sets(
             CheckedOutSet(set_id, set_title(front, rear, brand_model), matches)
         )
     return found
+
+
+# --- saving from an invoice (decision 8) --------------------------------------------------------
+
+
+def invoice_uses(conn: psycopg.Connection, invoice_id: int) -> int:
+    """How many stays have this invoice attached."""
+    return conn.execute(
+        "SELECT count(*) FROM stays WHERE invoice_id = %s", (invoice_id,)
+    ).fetchone()[0]
+
+
+def lock_invoice(conn: psycopg.Connection, invoice_id: int) -> int | None:
+    """Lock the invoice's row until the transaction ends, so two saves from it take turns and the
+    second sees the first; returns how many stays it is attached to, or None when there is no
+    such invoice. Taken after the customer's lock (inventory design decision 5's order)."""
+    found = conn.execute(
+        "SELECT id FROM invoices WHERE id = %s FOR UPDATE", (invoice_id,)
+    ).fetchone()
+    return None if found is None else invoice_uses(conn, invoice_id)
+
+
+@dataclass(frozen=True)
+class LastUse:
+    by: str  # the staff member's name
+    at: datetime
+    tire_set_id: int
+    set_name: str
+
+
+def last_use(conn: psycopg.Connection, invoice_id: int) -> LastUse | None:
+    """Who attached this invoice to a stay last, when, and to which set."""
+    row = conn.execute(
+        "SELECT a.name, s.checked_in_at, t.id, t.front_size, t.rear_size, t.brand_model"
+        " FROM stays s JOIN tire_sets t ON t.id = s.tire_set_id"
+        " JOIN staff_accounts a ON a.id = s.checked_in_by"
+        " WHERE s.invoice_id = %s ORDER BY s.id DESC LIMIT 1",
+        (invoice_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    by, at, set_id, front, rear, brand_model = row
+    return LastUse(by, at, set_id, set_title(front, rear, brand_model))

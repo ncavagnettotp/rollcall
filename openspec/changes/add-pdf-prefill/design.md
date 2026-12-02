@@ -313,6 +313,23 @@ On a mistake the form is rendered again with status 422. The invoice stays besid
 customer choice and values are kept, and so are the hidden fields: `customer`, `seen_uses`,
 `confirm`.
 
+**As built (task 6.1):**
+- **Checking comes first.** The values are checked before anything is locked, so a form with
+  mistakes takes no lock. Then the chosen customer is locked, then the invoice row: the
+  inventory lock order (customer, then set) with the invoice after the customer.
+- **Statuses.** Mistakes give 422. No customer chosen, or a chosen id that isn't a customer,
+  gives "Choose the customer: one of these, or New customer from the invoice." (422). The
+  customer archived meanwhile, and "already used", give 409.
+- **New customer.** Its fields are checked by the New customer form's rules. The form has one
+  phone field, `phone`, so a phone mistake is shown there. The Customer card shows each field's
+  mistake and the choice message.
+- **"Already used" again.** The refused form carries the count it was refused at. Pressing
+  "Save anyway" (`confirm=1`) saves whatever happened since; saving it again without the
+  button is refused again if someone else saved in between.
+- **History.** `start_stay(..., invoice_id=…)` writes the stay's `invoice_id` and adds
+  `"invoice": "<number>"` to the `checked_in` detail when the invoice has a number. How it reads
+  is task 6.3; the set page's "Invoice <n>" link is task 6.4.
+
 **"Already used."** When the form opens, it carries `seen_uses`: how many stays had this invoice
 attached at that moment. The save locks the `invoices` row (`FOR UPDATE`) and counts again. If
 the count went up and the form isn't `confirm=1`, nothing is saved. The form comes back (409)

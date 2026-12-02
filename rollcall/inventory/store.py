@@ -88,9 +88,10 @@ def insert_tire_set(
     stay: StayValues,
     *,
     by: int,
+    invoice_id: int | None = None,
 ) -> int:
-    """Save a new set already checked in (its first stay), with its "added" and "checked in"
-    history rows; returns its id."""
+    """Save a new set already checked in (its first stay, with the invoice it was filled from, if
+    any), with its "added" and "checked in" history rows; returns its id."""
     tire_set_id = conn.execute(
         "INSERT INTO tire_sets (customer_id, front_size, rear_size, size_digits, brand_model,"
         " on_wheels, wheel_description, season, lug_nuts, center_caps, centering_rings,"
@@ -121,25 +122,35 @@ def insert_tire_set(
     record_history(
         conn, by=by, customer_id=customer_id, tire_set_id=tire_set_id, action="set_added"
     )
-    start_stay(conn, customer_id, tire_set_id, stay, by=by)
+    start_stay(conn, customer_id, tire_set_id, stay, by=by, invoice_id=invoice_id)
     return tire_set_id
 
 
 def start_stay(
-    conn: psycopg.Connection, customer_id: int, tire_set_id: int, stay: StayValues, *, by: int
+    conn: psycopg.Connection,
+    customer_id: int,
+    tire_set_id: int,
+    stay: StayValues,
+    *,
+    by: int,
+    invoice_id: int | None = None,
 ) -> None:
     """Check a set in: a new open stay and its history row. The caller has checked the set is
-    out; the database refuses a second open stay all the same."""
-    conn.execute(
-        "INSERT INTO stays (tire_set_id, checked_in_on, ro_number, location, checked_in_by)"
-        " VALUES (%s, %s, %s, %s, %s)",
-        (tire_set_id, stay.checked_in, stay.ro_number, stay.location, by),
-    )
+    out; the database refuses a second open stay all the same. With an invoice, the stay links
+    it and the history row names its number, when it has one (add-pdf-prefill design 9)."""
+    number = conn.execute(
+        "INSERT INTO stays (tire_set_id, checked_in_on, ro_number, location, checked_in_by,"
+        " invoice_id) VALUES (%s, %s, %s, %s, %s, %s)"
+        " RETURNING (SELECT read_values ->> 'invoice_number' FROM invoices WHERE id = %s)",
+        (tire_set_id, stay.checked_in, stay.ro_number, stay.location, by, invoice_id, invoice_id),
+    ).fetchone()[0]
     detail = {
         "date": stay.checked_in.isoformat(),
         "ro_number": stay.ro_number,
         "location": stay.location,
     }
+    if number:
+        detail["invoice"] = number
     record_history(
         conn,
         by=by,

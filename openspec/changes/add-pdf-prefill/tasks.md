@@ -188,7 +188,7 @@ the gallery.
 
 ## 6. Saving from an invoice
 
-- [ ] 6.1 Write `tests/test_new_set_from_invoice.py` for every scenario of "Saving a new set from
+- [x] 6.1 Write `tests/test_new_set_from_invoice.py` for every scenario of "Saving a new set from
   an invoice", plus these:
   - **Similar only, no choice:** the "Choose the customer" message.
   - **New customer without a phone:** "Enter a phone number."
@@ -201,6 +201,14 @@ the gallery.
   - Verify: the tests fail. Then implement the new-set routes (design 8), with
     `store.insert_tire_set` and `start_stay` taking `invoice_id`. Verify they pass, with the
     existing tire set tests still green.
+  - Note: 15 tests, posting the fields the form page has, each on an invoice of its own. 14
+    failed first with 405 (no save route); signed-out passed. The history test checks the
+    stored `checked_in` detail, `"invoice": "900123"`: its wording is 6.3, and "Invoice 900123"
+    on the set page is 6.4. The threads test holds the invoice row from its own connection
+    until both saves wait on it. Without the route's `FOR UPDATE` it fails, and with it it
+    passed 10 runs of 10. (A first version with a barrier passed even without the lock, so
+    it was replaced.) The Customer card now shows the choice message and the New customer
+    fields' mistakes. Checking before locking, and the statuses, are in design 8. Suite: 1537.
 - [ ] 6.2 Write `tests/test_check_in_from_invoice.py` for every scenario of "Checking a returning
   set in from an invoice", plus these:
   - **The message** names exactly the changed fields, or says nothing differs.
