@@ -24,8 +24,10 @@
     <h1><span class="rc-tile rc-blue">{{ icon("tire") }}</span>{{ page.title }}</h1>
     <p>
       {% if page.status and not page.form %}{{ status_badge(page.status, page.in_too_long) }}{% endif %}
+      {% if page.customer %}
       <a href="{{ page.customer.url }}" class="rc-chip">{{ icon("user") }}{{ page.customer.name }}</a>
       {% for phone in page.customer.phones %}<span class="rc-phone">{{ phone }}</span>{% endfor %}
+      {% endif %}
     </p>
   </div>
   {% if page.actions %}

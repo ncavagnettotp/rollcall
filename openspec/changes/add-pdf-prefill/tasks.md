@@ -132,7 +132,7 @@ the gallery.
 
 ## 4. Upload and serving
 
-- [ ] 4.1 Write `tests/test_invoice_upload.py` against the app (add `python-multipart`; design 3):
+- [x] 4.1 Write `tests/test_invoice_upload.py` against the app (add `python-multipart`; design 3):
   - **The sample** → 303 to `/invoices/{id}/new-set`, and the form shows "Read from invoice
     900123. Check every value before saving." with the invoice beside it.
   - **Refusals.** Each one in the spec gives its status and message on the Home page's card:
@@ -144,6 +144,13 @@ the gallery.
     history.
   - Verify: the tests fail. Then implement the upload route and the Home page card, and verify
     they pass.
+  - Note: `rollcall/invoices/routes.py` has `POST /invoices` and a first `GET
+    /invoices/{id}/new-set` (the form from what was read, no suggestions until 5.1; its POST is
+    6.1). The size is checked by header, by counting the stream while it is parsed, and on the
+    file part, each tested (a lying length and a chunked body too). A non-multipart post asks for
+    a file. `store.read_invoice` was added. The form has no customer chip until one is chosen.
+    21 upload tests failed first (2 passed with no route: the 404 and sign-in), then all pass;
+    the suite is 1477.
 - [ ] 4.2 Write tests for `GET /invoices/{id}.pdf`:
   - the bytes are exactly as uploaded, with `application/pdf`, inline and the cleaned name
   - the frame-friendly security policy is sent

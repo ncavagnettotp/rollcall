@@ -9,7 +9,7 @@ import psycopg
 import pytest
 
 from rollcall.invoices.reading import ReadInvoice
-from rollcall.invoices.store import save_invoice
+from rollcall.invoices.store import read_invoice, save_invoice
 from rollcall.migrate import apply_migrations
 from rollcall.views.tire_set import CheckInInput
 from tests.conftest import throwaway_database
@@ -137,6 +137,15 @@ def test_a_newer_reader_is_never_replaced_by_an_older_one(conn, dana):
 def test_the_file_name_is_cleaned_before_it_is_saved(conn, dana):
     invoice = save(conn, dana, a_hash(), filename="C:\\Downloads\\Invoice\x00 900123.pdf")
     assert row(conn, invoice)[1] == "Invoice 900123.pdf"
+
+
+def test_an_invoice_is_read_back_with_its_name_and_values(conn, dana):
+    invoice = save(conn, dana, a_hash(), read=NEW)
+    assert read_invoice(conn, invoice) == ("Invoice 900123.pdf", NEW)
+
+
+def test_an_unknown_invoice_reads_as_none(conn):
+    assert read_invoice(conn, 999_999_999) is None
 
 
 def waiting_save(url: str, by: int, sha256: str, results: list) -> threading.Thread:

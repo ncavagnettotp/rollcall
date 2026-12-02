@@ -20,6 +20,7 @@ from rollcall.accounts.sessions import RequireStaff
 from rollcall.config import ConfigError, Settings, load_settings
 from rollcall.db import create_pool
 from rollcall.inventory import customers, search, tire_sets
+from rollcall.invoices import routes as invoices
 from rollcall.migrate import apply_migrations
 from rollcall.mockups import routes as mockup_routes
 from rollcall.pages import start, theme
@@ -85,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(customers.router)
     app.include_router(tire_sets.router)
     app.include_router(search.router)
+    app.include_router(invoices.router)
     app.include_router(start.router)
     app.include_router(theme.router)
     if settings.mockups:

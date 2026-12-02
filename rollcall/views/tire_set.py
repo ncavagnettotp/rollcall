@@ -228,7 +228,7 @@ class CheckInForm:
 @dataclass(frozen=True)
 class TireSetPage:
     title: str
-    customer: CustomerSummary
+    customer: CustomerSummary | None  # None on a form filled from an invoice: not chosen yet
     status: Status | None  # None for a set not saved yet
     in_too_long: bool  # the current stay is older than the shop's threshold
     archived_on: date | None  # set only while archived

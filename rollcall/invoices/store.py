@@ -36,3 +36,12 @@ def save_invoice(
     if found is None:  # already saved, and read by a reader at least as new
         found = conn.execute("SELECT id FROM invoices WHERE sha256 = %s", (sha256,)).fetchone()
     return found[0]
+
+
+def read_invoice(conn: psycopg.Connection, invoice_id: int) -> tuple[str, ReadInvoice] | None:
+    """The invoice's file name and what was read from it, or None when there is no such
+    invoice."""
+    found = conn.execute(
+        "SELECT filename, read_values FROM invoices WHERE id = %s", (invoice_id,)
+    ).fetchone()
+    return None if found is None else (found[0], ReadInvoice.from_json(found[1]))

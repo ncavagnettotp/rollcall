@@ -107,9 +107,11 @@ and each stops the request:
 
 1. **Size.** `content-length` over 10 MiB + 64 KiB → 413. Then the body is streamed into memory,
    and passing the same cap → 413. A client can lie about the length, so the stream is counted.
-2. **Parsing.** The body is parsed with `python-multipart` (Starlette's
-   `request.form(max_files=1, max_fields=5)`). The file part itself must be at most 10 MiB
-   (413). A missing or empty file → "Choose a PDF first." (422).
+2. **Parsing.** The body is parsed with `python-multipart`, through Starlette's
+   `MultiPartParser(max_files=1, max_fields=5)` fed the counted stream, so the count of step 1
+   applies while parsing. The file part itself must be at most 10 MiB (413). A missing or empty
+   file, or a post that isn't `multipart/form-data` at all → "Choose a PDF first." (422). A
+   malformed multipart body → 400.
 3. **Not a PDF.** The bytes must start with `%PDF-`. The browser's content type and the file
    name are not trusted (422).
 4. **pypdf.** It runs in a worker thread (`run_in_threadpool`) with `strict=False`:
@@ -121,8 +123,9 @@ and each stops the request:
    - more than 1 MB of extracted text → also "couldn't open"
 5. **Storing.** Only after all of that are the file and the row written (decision 4).
 
-The error page is the Home page again with the card showing the message, in the `message`
-component's error style, at the status in the spec.
+The error page is the Home page again with the card showing the message under the file field
+(`upload_card`'s error), at the status in the spec. The routes live in `rollcall/invoices/routes.py`;
+the Home page's card posts to `POST /invoices` (`UPLOAD_URL`).
 
 `python-multipart` is added rather than writing a multipart parser. File uploads are exactly
 where a hand-written parser goes wrong. `read_form` stays for every
@@ -272,6 +275,15 @@ phone would suggest every customer who ever used that number, and fill a wrong p
 | `GET /invoices/{id}/sets/{set_id}/check-in` | Form for checking a returning set in |
 | `POST /invoices/{id}/sets/{set_id}/check-in` | Save details and check in, with the invoice |
 | `GET /invoices/{id}.pdf` | The stored file |
+
+**The new set form (GET).** It is built from `read_values` alone (`store.read_invoice`):
+- **Messages.** "Read from invoice <n>. Check every value before saving.", or "Read from the
+  invoice. …" when no number was read, and none when no text could be read. Then the reader's
+  own messages; the three that ask staff to fill something in (no text, no date, no storage)
+  are shown in the error style.
+- **No customer chip.** `TireSetPage.customer` is `None` on this form, because nobody is chosen
+  yet, and the template leaves the chip out.
+- **Before task 5.1** there are no suggestions, so New customer is chosen.
 
 **New set.** The POST does all of this in one transaction:
 
