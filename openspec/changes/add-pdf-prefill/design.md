@@ -96,8 +96,9 @@ CREATE INDEX stays_invoice_id ON stays (invoice_id) WHERE invoice_id IS NOT NULL
 - **Uploads are not inventory history.** An upload changes no customer or set. Who uploaded
   first is kept on the row, and attaching the invoice is recorded through the check-in history
   line (decision 9).
-- **`pg_trgm`** is a trusted extension, so the database owner can create it, as the `rollcall`
-  user is in Compose and in tests. The migration test checks it exists.
+- **`pg_trgm`** is a trusted extension, so the database owner can create it without being a
+  superuser. (In Compose the image makes `rollcall` a superuser anyway; the tests run as
+  `postgres`.) The migration test checks it exists and `similarity()` works.
 
 ### 3. Uploading: limits before parsing
 

@@ -93,12 +93,17 @@ the gallery.
 
 ## 3. Storing invoices
 
-- [ ] 3.1 Write `tests/test_invoice_schema.py`:
+- [x] 3.1 Write `tests/test_invoice_schema.py`:
   - `0003_invoices.sql` creates `invoices` and `stays.invoice_id`, and `pg_trgm` is installed
   - `sha256` is unique and must be 64 hex characters
   - pages must be within 1..50
   - a stay with an unknown `invoice_id` is refused
   - Verify: the tests fail. Then write the migration and verify they pass.
+  - Note: 21 tests, all failing on the missing table and column before `0003_invoices.sql`,
+    passing after. Beyond the list: the file name (empty, 200 kept, 201 refused), an empty
+    file, one invoice on two stays, and stays without an invoice. The tests run as `postgres`,
+    so a one-off local run also applied all three migrations as a throwaway role that owns its
+    database but is not a superuser: `pg_trgm` was created and `similarity()` worked.
 - [ ] 3.2 Write `tests/test_invoice_files.py` for `rollcall/invoices/files.py` (design 4), with
   `DATA_DIR` set to `tmp_path`:
   - a file is stored at `invoices/<2 hex>/<sha256>.pdf` with the same bytes
