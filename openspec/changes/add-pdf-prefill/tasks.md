@@ -117,11 +117,18 @@ the gallery.
     (fsync raising) leaves no temporary file, Windows paths and right-to-left overrides are
     cleaned, and an empty name becomes `invoice.pdf`. The folder is fsynced after the move. A
     one-off count showed the 8 threads really overlap: 159 writes in 20 runs.
-- [ ] 3.3 Write the store tests:
+- [x] 3.3 Write the store tests:
   - `save_invoice` returns the same id for the same bytes, including from two connections at once
   - a lower `reader` is replaced by the current one and an equal one is not
   - `uploaded_by` is the first uploader
   - Verify: the tests fail, then pass.
+  - Note: `tests/test_invoice_store.py`, 10 tests, failing at import before `store.py`. "Two
+    connections at once" is tested three ways: a save that waits on another's uncommitted row
+    gets that row when it commits, or makes its own when it rolls back (both check the second
+    save really waited on a lock), and eight connections racing behind a barrier share one row.
+    Also: a newer reader is never replaced by an older one (an old copy of the app still running
+    during an update), the first file name stays, and the name is cleaned on save. Passed 20
+    runs in a row.
 
 ## 4. Upload and serving
 

@@ -139,8 +139,11 @@ other form, and only the upload route reads multipart.
 - **Order.** The file is written before the row is inserted, so a row never points at a missing
   file. A file without a row (a crash between the two) is harmless and is reused by the next
   upload of the same bytes.
-- **The row.** `INSERT … ON CONFLICT (sha256) DO UPDATE SET read_values = … WHERE invoices.reader
-  < EXCLUDED.reader RETURNING id`, falling back to a `SELECT` when nothing was returned.
+- **The row.** `save_invoice(conn, *, sha256, filename, size_bytes, pages, read, reader, by) ->
+  int` in `store.py` runs `INSERT … ON CONFLICT (sha256) DO UPDATE SET read_values = …, reader =
+  … WHERE invoices.reader < EXCLUDED.reader RETURNING id`, falling back to a `SELECT` when
+  nothing was returned. The name, size, pages and uploader stay as first saved. It cleans the
+  file name itself, so no caller can skip that.
 - **Two uploads of the same file at once.** Both write identical bytes and `os.replace`
   atomically, and both end up with the same row. v1's advisory lock isn't needed.
 - **Why the hash for the name.** It deduplicates for free and the file name is never
