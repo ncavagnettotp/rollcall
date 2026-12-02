@@ -104,7 +104,7 @@ the gallery.
     file, one invoice on two stays, and stays without an invoice. The tests run as `postgres`,
     so a one-off local run also applied all three migrations as a throwaway role that owns its
     database but is not a superuser: `pg_trgm` was created and `similarity()` worked.
-- [ ] 3.2 Write `tests/test_invoice_files.py` for `rollcall/invoices/files.py` (design 4), with
+- [x] 3.2 Write `tests/test_invoice_files.py` for `rollcall/invoices/files.py` (design 4), with
   `DATA_DIR` set to `tmp_path`:
   - a file is stored at `invoices/<2 hex>/<sha256>.pdf` with the same bytes
   - storing it twice keeps one file
@@ -112,6 +112,11 @@ the gallery.
   - no temporary files are left behind
   - file names are cleaned (path parts, control characters, 200 characters)
   - Verify: the tests fail, then pass.
+  - Note: 25 tests, failing at import before `files.py`. Beyond the list: storing again leaves
+    the file untouched (same inode and time), only a real hash makes a path, a failed write
+    (fsync raising) leaves no temporary file, Windows paths and right-to-left overrides are
+    cleaned, and an empty name becomes `invoice.pdf`. The folder is fsynced after the move. A
+    one-off count showed the 8 threads really overlap: 159 writes in 20 runs.
 - [ ] 3.3 Write the store tests:
   - `save_invoice` returns the same id for the same bytes, including from two connections at once
   - a lower `reader` is replaced by the current one and an equal one is not

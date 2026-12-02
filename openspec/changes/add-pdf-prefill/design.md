@@ -130,6 +130,9 @@ other form, and only the upload route reads multipart.
 
 ### 4. The file store
 
+- **Functions** (`rollcall/invoices/files.py`): `invoice_path(data_dir, sha256) -> Path`, which
+  refuses anything but 64 lowercase hex; `store_pdf(data_dir, pdf) -> str`, which returns the
+  sha256; and `clean_filename(name) -> str`.
 - **Path.** `DATA_DIR/invoices/<first 2 hex>/<sha256>.pdf`.
 - **Writing.** The file goes to a temporary file in the same folder, is `fsync`ed and is
   `os.replace`d into place, as in v1. If the path already exists, the write is skipped.
@@ -141,8 +144,10 @@ other form, and only the upload route reads multipart.
 - **Two uploads of the same file at once.** Both write identical bytes and `os.replace`
   atomically, and both end up with the same row. v1's advisory lock isn't needed.
 - **Why the hash for the name.** It deduplicates for free and the file name is never
-  user-controlled. The original file name is only shown, after cleaning: path parts, control
-  characters and anything after 200 characters are removed.
+  user-controlled. The original file name is only shown, after cleaning: path parts (`/` and
+  `\`), control and invisible formatting characters (such as a right-to-left override) and
+  anything after 200 characters are removed. A name with nothing left becomes `invoice.pdf`,
+  because the table refuses an empty one.
 - **Serving.** `GET /invoices/{id}.pdf` needs a signed-in staff member. It returns a
   `FileResponse` with `application/pdf`, `Content-Disposition: inline` and the cleaned name.
   `web.py` already gives PDFs the frame-friendly security headers. An id that doesn't exist, or
