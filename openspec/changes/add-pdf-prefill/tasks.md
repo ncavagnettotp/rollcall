@@ -74,13 +74,22 @@ the gallery.
   - Note: `extract_text` raises `UnreadablePdf` with the spec's message. A PDF that opens
     without a password (locked only against printing or changes) is read, not refused. The 1 MB
     text limit is tested by lowering it. 12 tests.
-- [ ] 2.3 Local check against the real samples, not committed: a scratchpad script runs
+- [x] 2.3 Local check against the real samples, not committed: a scratchpad script runs
   `extract_text` and `read_text` over `samples/private/*.pdf`. For each file it prints only
   whether each field was found, and whether the phone found equals the shop's phone, never the
   values.
   - Verify: every field the owner expects is found in all five, and no shop phone is taken. Adjust
     the end-of-section headings or the label patterns where they miss, adding a synthetic test
     case for each fix.
+  - Note: The first run found the name, vehicle, VIN, invoice # and RO in all five, but no phone,
+    email, plate or date in any. The real layout prints `Cell`/`Email` labels under the address,
+    `Plate` (not `License`) and a time after the invoice date. The storage notes also differed
+    from the sample: sizes typed with spaces, wheels without "on", "TIRES ONLY" in the heading,
+    and notes followed by underscores, a `Storage $…` charge line or the legal text mid-line.
+    Each got a synthetic test (10 new, 52 in the file). Now every field is found in all five;
+    a missing rear size is right (those notes have one size), and invoice 5's untouched
+    `Y / N` accessories read as unknown. No phone appears above Bill To in any of them, and
+    none was taken. The scratchpad script is not committed.
 
 ## 3. Storing invoices
 

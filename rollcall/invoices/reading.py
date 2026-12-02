@@ -114,13 +114,18 @@ FOOTER = re.compile(r"\bPage\s+\d+\s+of\s+\d+\s*$", re.I)
 STORAGE_HEADING = re.compile(
     r"^\s*(?:Seasonal\s+Tire\s+Storage|Tire\s*(?:&|and)\s*Wheel\s+Storage|Wheel\s+Storage)\b", re.I
 )
-# What follows the storage section: the next service, the totals or the legal text.
+# What follows the storage section: the next service, the storage charge line ("Storage $99.99"),
+# the totals or the legal text; or a line of underscores (an empty form field), which the shop's
+# invoices print between the notes and the legal text.
 SECTION_END = re.compile(
     r"^\s*(?:TPMS\s+Sensor|Mount,\s+Install|Alignment\s+Inspection|Lifetime\s+Alignment"
     r"|Total\s+Parts|Tire\s+Protection\s+Plan|Customer\s+acknowledges|Customer\s+is\s+solely"
-    r"|I\s+hereby\s+authorize|Inspection\s*$|Service\s*$)",
+    r"|I\s+hereby\s+authorize|Inspection\s*$|Service\s*$|Storage\s+\$|Sub\s+\$"
+    r"|\S*_{5,}\s*$)",
     re.I,
 )
+# The legal text can also start in the middle of a line.
+LEGAL = re.compile(r"Customer\s+acknowledges|Customer\s+is\s+solely|I\s+hereby\s+authorize", re.I)
 # A label's value runs to the next gap of two or more spaces (the next column) or the line end.
 VALUE = r"[ \t]*:?[ \t]+(?P<value>\S(?:.*?\S)?)(?=\s{2,}|$)"
 # The customer's block under "Bill To" ends where the shop's column starts, far to the right.
@@ -129,12 +134,16 @@ PHONE = re.compile(r"\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 DATE = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})")
 VIN = re.compile(r"[A-HJ-NPR-Z0-9]{17}", re.I)
+# A size as advisors type it: 225/60R17, 245/45ZR19, LT265/70R17, 35x12.50R20, or 225 60 17.
 SIZE = re.compile(
     r"(?<![\w/.])(?:(?:P|LT)?\d{3}\s?/\s?\d{2}\s?Z?R\s?\d{2}"
+    r"|(?:P|LT)?\d{3}[ -]\d{2}[ -](?:Z?R ?)?\d{2}"
     r"|(?:LT)?\d{2}(?:\.\d)?\s?X\s?\d{1,2}(?:\.\d{1,2})?\s?Z?R\s?\d{2})(?![\w/])",
     re.I,
 )
 WHEEL_WORDS = re.compile(r"\b(?:wheels?|rims?|alloys?)\b", re.I)
+NO_WHEELS = re.compile(r"\b(?:no|without)\s+(?:wheels?|rims?)\b", re.I)
+TIRES_ONLY = re.compile(r"\btires?\s+only\b", re.I)
 ACCESSORIES = {"lug_nuts": "Lugs", "center_caps": "Center caps", "centering_rings": "Center rings"}
 DATE_LABELS = ("Invoice Date", "Work Order Date", "Authorization Date")
 
@@ -147,10 +156,16 @@ BILL_TO = _label(r"Bill\s+To")
 LABELS = {
     "vehicle": _label("Description"),
     "vin": _label("VIN"),
-    "plate": _label(r"License(?:\s+Plate)?"),
+    "plate": _label(r"(?:License(?:\s+Plate)?|Plate)"),
     "invoice_number": _label(r"Invoice\s*#"),
     "ro_number": _label(r"Work\s+Order\s*#"),
 } | {label: _label(label.replace(" ", r"\s+")) for label in DATE_LABELS}
+# The customer's phone and email have their own labels on the shop's invoices; the first phone
+# label that holds a phone wins, in this order.
+PHONE_LABELS = [
+    _label(label) for label in ("Cell", "Mobile", "Phone", "Home", r"Work(?!\s+Order)", "Tel")
+]
+EMAIL_LABEL = _label(r"E-?mail")
 
 
 def _one(lines: list[str], pattern: re.Pattern) -> tuple[str, bool]:
@@ -205,7 +220,8 @@ def _date(header: list[str]) -> str:
         value, present = _one(header, LABELS[label])
         if not present:
             continue
-        if not (parts := DATE.fullmatch(value)):
+        # The date may be followed by a time: "11/18/2026 9:05 AM".
+        if not (parts := DATE.match(value)) or value[parts.end() :][:1] not in ("", " "):
             return ""
         month, day, year = (int(part) for part in parts.groups())
         try:
@@ -216,8 +232,9 @@ def _date(header: list[str]) -> str:
 
 
 def _customer(header: list[str]) -> CustomerInput:
-    """The name after "Bill To", and the phone and email in the lines under it. Only the left
-    column counts: the shop's own address and phone sit to the right on the same lines."""
+    """The name after "Bill To"; the phone and email from their own labels ("Cell", "Email"), or
+    else from the lines under Bill To. Only the left column of those lines counts: the shop's
+    own address and phone may sit to the right on the same lines."""
     found = next(((i, m) for i, line in enumerate(header) if (m := BILL_TO.search(line))), None)
     if found is None:
         return CustomerInput("", "", "", "")
@@ -230,9 +247,15 @@ def _customer(header: list[str]) -> CustomerInput:
         block.append(COLUMN_GAP.split(line[column:])[0])
 
     first, last = _name(block[0])
-    phones = (rules.parse_phone(m.group()) for text in block for m in PHONE.finditer(text))
+    labeled = [
+        m["value"] for pattern in PHONE_LABELS for line in header for m in pattern.finditer(line)
+    ]
+    phones = (
+        rules.parse_phone(m.group()) for text in labeled + block for m in PHONE.finditer(text)
+    )
     phone = next((p for p in phones if p), "")
-    email = next((m.group() for text in block if (m := EMAIL.search(text))), "")
+    labeled = [m["value"] for line in header for m in EMAIL_LABEL.finditer(line)]
+    email = next((m.group() for text in labeled + block if (m := EMAIL.search(text))), "")
     return CustomerInput(first, last, phone, email)
 
 
@@ -256,12 +279,14 @@ def _storage(lines: list[str]) -> dict[str, str] | None:
         if SECTION_END.match(line) or STORAGE_HEADING.match(line):
             break
         section.append(line.strip())
-    text = " ".join(section)
+    text = LEGAL.split(" ".join(section), maxsplit=1)[0]
 
     values = {key: _accessory(text, label) for key, label in ACCESSORIES.items()}
     notes = re.split(r"\bNotes?[_ :]*", text, maxsplit=1, flags=re.I)
     if len(notes) == 2:
         values |= _notes(notes[1])
+    if TIRES_ONLY.search(lines[start]) or TIRES_ONLY.search(text):
+        values |= {"on_wheels": "tires", "wheel_description": ""}
     return values
 
 
@@ -291,10 +316,14 @@ def _notes(notes: str) -> dict[str, str]:
         values["front_size"] = sizes[0]
         values["rear_size"] = sizes[1] if len(sizes) == 2 else ""
     wheels = re.search(r"\bon\s+(.+)$", rest, re.I)
-    if wheels and WHEEL_WORDS.search(wheels[1]):
+    if NO_WHEELS.search(rest):
+        pass  # "no wheels": not on wheels, but not said to be tires only either
+    elif wheels and WHEEL_WORDS.search(wheels[1]):
         values["on_wheels"] = "wheels"
         values["wheel_description"] = _tidy(wheels[1])[: rules.TEXT_MAX]
         rest = rest[: wheels.start()]
+    elif WHEEL_WORDS.search(rest):  # e.g. 'OEM 19" Wheels w/ Michelin tires': no description
+        values["on_wheels"] = "wheels"
     values["brand_model"] = _tidy(re.sub(r"\band\b|[,&]", " ", rest, flags=re.I))[: rules.TEXT_MAX]
     return values
 

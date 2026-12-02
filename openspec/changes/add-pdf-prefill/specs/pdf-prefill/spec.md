@@ -76,12 +76,16 @@ SHALL never be guessed.
 
 #### Scenario: Where each value comes from
 - **WHEN** an invoice is read
-- **THEN** "Bill To" gives the customer's name (read as "Last, First" when it has a comma), the
-  header above the services gives the phone and email, "Description" the vehicle, "VIN" and
-  "License" the VIN and plate, "Work Order #" the RO number, "Invoice #" the invoice number,
-  "Invoice Date" (or else "Work Order Date" or "Authorization Date") the check-in date, and the
-  storage notes the sizes, brand and model, and On wheels with the wheel description when the
-  tires are on wheels
+- **THEN** "Bill To" gives the customer's name (read as "Last, First" when it has a comma), "Cell"
+  (or else another phone label, or the lines under Bill To) the phone, "Email" (or else the lines
+  under Bill To) the email, "Description" the vehicle, "VIN" and "Plate" (or "License") the VIN
+  and plate, "Work Order #" the RO number, "Invoice #" the invoice number, "Invoice Date" (or else
+  "Work Order Date" or "Authorization Date") the check-in date, and the storage notes the sizes,
+  brand and model, and On wheels with the wheel description when the tires are on wheels
+
+#### Scenario: Tires only
+- **WHEN** the storage heading or its notes say "tires only"
+- **THEN** Stored is "Tires only", with no wheel description
 
 #### Scenario: A value found twice
 - **WHEN** an invoice has two different "Work Order #" values

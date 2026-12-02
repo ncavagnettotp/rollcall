@@ -334,3 +334,89 @@ def test_too_much_text(monkeypatch):
     assert MAX_TEXT == 1_000_000
     monkeypatch.setattr("rollcall.invoices.reading.MAX_TEXT", 500)
     assert refused(invoice_pdf()) == DAMAGED
+
+
+# --- the layout of the shop's real invoices (task 2.3, checked against samples/private/) ---------
+# The real invoices label the phone ("Cell") and email ("Email") at the left edge under Bill To,
+# label the plate "Plate", print the invoice date with a time, and close the storage notes with
+# a line of underscores before the legal text. Everything below is invented.
+
+REAL_LAYOUT = {"License": "Plate", "11/18/2026": "11/18/2026 9:05 AM"}
+CELL_AND_EMAIL = [Text(48, 656, 10, True, "Cell"), Text(48, 642, 10, True, "Email")]
+
+
+def test_real_layout_header():
+    found = read(invoice_pdf(REAL_LAYOUT, add=CELL_AND_EMAIL))
+    assert found.customer == CustomerInput(
+        "Renata", "Kowalczyk", "(555) 014-2271", "renata.k@example.com"
+    )
+    assert found.tire_set.plate == "IL SMPL 123"
+    assert found.check_in.checked_in == "2026-11-18"
+    assert found.messages == ()
+
+
+def test_a_home_phone_when_there_is_no_cell():
+    found = read(invoice_pdf(add=[Text(48, 656, 10, True, "Home")]))
+    assert found.customer.phone == "(555) 014-2271"
+
+
+def test_work_order_is_not_a_phone():
+    found = read(invoice_pdf({"(555) 014-2271": None}))
+    assert found.customer.phone == ""
+
+
+def test_size_typed_with_spaces():
+    found = read(invoice_pdf(notes("Firestone Destination 225 60 17")))
+    assert found.tire_set.front_size == "225/60R17"
+    assert found.tire_set.brand_model == "Firestone Destination"
+
+
+def test_wheels_mentioned_without_on():
+    found = read(invoice_pdf(notes('OEM 19" Wheels w/ Michelin tires 245/45ZR19')))
+    assert found.tire_set.on_wheels == "wheels"
+    assert found.tire_set.wheel_description == ""
+    assert found.tire_set.front_size == "245/45ZR19"
+
+
+def test_tires_only_in_the_heading():
+    found = read(invoice_pdf({"Seasonal Tire Storage": "Seasonal Tire Storage - TIRES ONLY"}))
+    assert found.tire_set.on_wheels == "tires"
+    assert found.tire_set.wheel_description == ""
+
+
+def test_no_wheels_is_not_on_wheels():
+    found = read(invoice_pdf(notes("225/60R17 Bridgestone Alenza, no wheels")))
+    assert found.tire_set.on_wheels == ""
+
+
+def test_notes_end_at_a_line_of_underscores():
+    after = [
+        Text(48, 470, 9, False, "_" * 40),
+        Text(48, 462, 9, False, "Store wheels on alloy rims in 245/40R18 racks"),
+    ]
+    found = read(invoice_pdf(notes("225/60R17 Bridgestone Alenza"), add=after))
+    assert found.tire_set.front_size == "225/60R17"
+    assert found.tire_set.rear_size == ""
+    assert found.tire_set.on_wheels == ""
+
+
+def test_notes_end_at_the_storage_charge():
+    after = [
+        Text(60, 470, 10, False, "Storage"),
+        Text(500, 470, 10, False, "$99.99"),
+        Text(48, 452, 9, False, "*Lugs Y with wheels on alloy rims 245/40R18*"),
+    ]
+    found = read(invoice_pdf(notes("225/60R17 Bridgestone Alenza"), add=after))
+    assert found.tire_set.brand_model == "Bridgestone Alenza"
+    assert found.tire_set.rear_size == ""
+    assert found.tire_set.on_wheels == ""
+    assert found.tire_set.lug_nuts == "yes"  # from the accessories line, not the note below
+
+
+def test_notes_end_at_the_legal_text_mid_line():
+    after = [
+        Text(48, 470, 9, False, "Ends here. Customer acknowledges wheels on alloy rims 245/40R18"),
+    ]
+    found = read(invoice_pdf(notes("225/60R17 Bridgestone Alenza"), add=after))
+    assert found.tire_set.rear_size == ""
+    assert found.tire_set.on_wheels == ""

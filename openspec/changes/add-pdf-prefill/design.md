@@ -162,27 +162,36 @@ The rules follow v1-lessons §1, kept to labels and the storage section:
   - `Bill To` gives the name
   - `Description` gives the vehicle
   - `VIN` must be 17 of `[A-HJ-NPR-Z0-9]`
-  - `License` gives the plate
+  - `Plate`, `License` or `License Plate` gives the plate
   - `Invoice #` and `Work Order #` give the two numbers
+  - `Cell`, `Mobile`, `Phone`, `Home`, `Work` (not `Work Order`) and `Tel`, in that order, give
+    the phone; `Email` gives the email (decision 7)
   
   A label found with two different values gives no value (spec: "A value found twice").
 - **Name.** "Last, First" when there is a comma. With no comma, the last word is the last name
   and the rest is the first name. Each part is capped by the customer rules' limits.
-- **Phone and email.** These come from the header, the text before the first service heading or
-  `Inspection`/`Service`. The first phone that the customer phone rule accepts is used, and the
-  first email. The shop's own phone, printed in the header, must not be taken (decision 7).
-- **Date.** `Invoice Date`, else `Work Order Date`, else `Authorization Date`, in `m/d/yyyy`.
-  Nothing else counts, and there is never a fallback to today.
+- **Phone and email.** The first phone that the customer phone rule accepts and the first email,
+  from their labels or else the customer's block (decision 7).
+- **Date.** `Invoice Date`, else `Work Order Date`, else `Authorization Date`, in `m/d/yyyy`. A
+  time after the date (`11/18/2026 9:05 AM`, as the shop prints it) is ignored. Nothing else
+  counts, and there is never a fallback to today.
 - **Storage section.** It starts at `Seasonal Tire Storage`, `Tire & Wheel Storage` or `Wheel
-  Storage`. It ends at the next known service heading or the legal text, the same lists as v1.
+  Storage`. It ends at the next known service heading, the storage charge line (`Storage
+  $…`, `Sub $…`), a line of underscores or the legal text, the same lists as v1 plus what the
+  real samples showed (task 2.3). The legal text can also start mid-line ("… Customer
+  acknowledges …"); the section is cut there.
   - **Accessories.** `Lugs`, `Center caps` and `Center rings` followed by a single `Y` or `N`
     give yes or no. `Y / N` gives unknown. Conflicting answers also give unknown.
   - **Notes.** The text after `Notes__`, up to the end of the section.
-    - **Sizes:** every size that `rules.parse_size` accepts, in order. The first is the front
-      size and the second the rear. With more than two, none are taken and the notes are left
-      for staff.
+    - **Sizes:** every size that `rules.parse_size` accepts, in order, including sizes typed with
+      spaces (`225 60 17`). The first is the front size and the second the rear. With more than
+      two, none are taken and the notes are left for staff.
     - **Wheels:** the words after ` on ` when they mention wheel, wheels, rims or alloys. These
-      give On wheels and the wheel description, without the leading "on".
+      give On wheels and the wheel description, without the leading "on". A wheel word anywhere
+      else (`OEM 19" Wheels w/ Michelin tires`) gives On wheels with no description. "No
+      wheels" or "without wheels" gives neither.
+    - **Tires only:** "tires only" in the heading (`Seasonal Tire Storage - TIRES ONLY`) or the
+      notes gives Stored "Tires only".
     - **Brand and model:** what remains once the sizes, the "on …" part and the joining "and"
       are removed, trimmed and capped at 120 characters.
 - **No storage section** gives empty tire fields and the "No tire storage found" message. **No
@@ -232,13 +241,17 @@ Every invoice prints the shop's address and phone in its header, next to "Bill T
 phone would suggest every customer who ever used that number, and fill a wrong phone.
 
 - **v1 avoided it by position,** which is fragile.
-- **Decision:** the phone and email are taken only from the customer's block: the `Bill To` line
-  and the indented lines under it, up to a blank line or the next label at the left edge. Only
-  the left column counts. Each line is read from where the `Bill To` value starts and cut at the
-  first run of 8 or more spaces, which is where the shop's column or the `Invoice #` column
-  begins.
+- **Decision:** the phone and email are taken only from the customer's own labels or block, never
+  from anywhere else in the header:
+  - **Labels first.** The shop's invoices print `Cell` and `Email` at the left edge under the
+    customer's address. The phone labels are tried in the order of decision 5.
+  - **Else the block:** the `Bill To` line and the indented lines under it, up to a blank line or
+    the next label at the left edge. Only the left column counts. Each line is read from where
+    the `Bill To` value starts and cut at the first run of 8 or more spaces, which is where the
+    shop's column or the `Invoice #` column begins.
 - **Checking it:** the synthetic invoices put the shop's phone in the same place. The local
-  check against the real samples (task 2.3) confirms that no shop phone is picked up.
+  check against the real samples (task 2.3) found no shop phone in any of the five headers, and
+  none was taken.
 
 ### 8. The two forms, their URLs and saving
 
