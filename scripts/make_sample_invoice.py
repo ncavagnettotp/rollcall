@@ -7,16 +7,16 @@ openspec/changes/plan-rollcall-rewrite/v1-lessons.md) but every name, number and
 is invented. Phone numbers use the fictional 555-01xx range, the email uses example.com and the
 VIN spells EXAMPLE. Never copy anything from a real invoice into this file.
 
-The PDF is written by hand, with no library, and the output is the same on every run, so
-tests/test_mockups.py can check that the committed file is exactly what this script makes.
+The PDF is written by rollcall/mockups/pdf_writer.py, which the synthetic test invoices use
+too. The output is the same on every run, so tests/test_mockups.py can check that the committed
+file is exactly what this script makes.
 """
 
 from pathlib import Path
 
-OUTPUT = Path(__file__).parent.parent / "rollcall" / "mockups" / "sample-invoice.pdf"
+from rollcall.mockups.pdf_writer import LEFT, Page, Rule, Text, write_pdf
 
-PAGE_WIDTH, PAGE_HEIGHT = 612, 792  # US letter, in points
-LEFT, RIGHT = 48, 564
+OUTPUT = Path(__file__).parent.parent / "rollcall" / "mockups" / "sample-invoice.pdf"
 
 # (x, y, font size, bold?, text). y counts up from the bottom of the page.
 TEXT = [
@@ -92,45 +92,13 @@ def lines_text() -> list[str]:
     return [" ".join(t for _, t in sorted(rows[y])) for y in sorted(rows, reverse=True)]
 
 
-def _escape(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-
-
-def _content() -> bytes:
-    lines = [f"{width} w {LEFT} {y} m {RIGHT} {y} l S" for y, width in RULES]
-    for x, y, size, bold, text in TEXT:
-        font = "F2" if bold else "F1"
-        lines.append(f"BT /{font} {size} Tf {x} {y} Td ({_escape(text)}) Tj ET")
-    return "\n".join(lines).encode("latin-1")
-
-
 def build() -> bytes:
     """The whole PDF file."""
-    content = _content()
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_WIDTH} {PAGE_HEIGHT}] "
-            "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>"
-        ).encode(),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
-        b"<< /Title (Sample invoice) /Producer (Rollcall make_sample_invoice.py) >>",
-    ]
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for number, body in enumerate(objects, start=1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
-    xref_at = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-    for offset in offsets:
-        out += b"%010d 00000 n \n" % offset
-    out += b"trailer\n<< /Size %d /Root 1 0 R /Info 7 0 R >>\n" % (len(objects) + 1)
-    out += b"startxref\n%d\n%%%%EOF\n" % xref_at
-    return bytes(out)
+    page = Page(
+        texts=[Text(*line) for line in TEXT],
+        rules=[Rule(y, width) for y, width in RULES],
+    )
+    return write_pdf([page])
 
 
 if __name__ == "__main__":
