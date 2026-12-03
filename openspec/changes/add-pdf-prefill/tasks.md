@@ -281,12 +281,24 @@ the gallery.
     `/data/invoices/` for 2 invoice rows. After `--force-recreate` their sha256s are unchanged,
     and the PDF is still served to staff (sign-in for others). Invoice ids skip numbers (1, then
     6), because a repeated upload's `ON CONFLICT` uses up a sequence value. That is harmless.
-- [ ] 7.2 Concurrency on the running stack: two sessions (separate cookie jars, an `Origin`
+- [x] 7.2 Concurrency on the running stack: two sessions (separate cookie jars, an `Origin`
   header) upload the same PDF and save new sets from it at the same time, 10 rounds. Then two
   sessions press save on "Check in this set instead" for the same set, 10 rounds.
   - Verify: one file and one invoice row. Per round, one save is accepted and the other gets the
     "already saved" card, or "Already checked in". Never two open stays. The history row count is
     as expected, and the logs are clean.
+  - Note: run on the throwaway stack from 7.1 by a Python script: Dana and Marcus as two clients
+    with their own session cookies and an `Origin` header. In each round, a psql session of its
+    own held the row the saves lock (the invoice, then the customer) for 1.5 s while both saves
+    were sent. Both were waiting on it every round, so every round really collided.
+    - New sets: the uploads always met at the same invoice, giving one row and one file. One
+      save was accepted and the other got the "already saved" card.
+    - Check-ins: one was checked in, the other was sent to the set with "Already checked in
+      by …". There was never more than one open stay.
+    - Totals: 40 history rows, as expected (2 per round in each part), and 143 log lines with no
+      warnings or errors.
+    In a first run Marcus won all 20 rounds. With the sending order swapped on even rounds, each
+    won 5 of 10 in both parts: whoever reaches the lock first wins.
 - [ ] 7.3 Timing: on the 5,000-customer scratch database from the last change, time the upload of
   the sample (reading and suggestions) and the opening of the form.
   - Verify: each takes under 1 s. If the suggestions take over 0.2 s, add a `gin_trgm_ops` index
