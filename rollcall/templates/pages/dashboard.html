@@ -1,5 +1,6 @@
 {#- The dashboard: the five numbers (each opening the matching search, or this week's list), the
-    search box, the invoice upload, and this week's check-ins and check-outs.
+    search box, the invoice upload (with the reason when an upload was refused), and this week's
+    check-ins and check-outs: the latest, with "Show all" when there are more.
     Data: views/dashboard.py DashboardPage. Layout and colours: the rules at the top of
     static/app.css. -#}
 {% extends "base.html" %}
@@ -53,14 +54,15 @@
       {{ search_box(page.search_url) }}
     </section>
 
-    {{ upload_card(page.upload_url) }}
+    {{ upload_card(page.upload_url, page.upload_error) }}
   </div>
 
   <section class="rc-card rc-tint-blue rc-week" id="this-week">
     {{ card_head("clock", "This week", "blue", extra=pill(page.this_week_total | count("change"), "blue")) }}
     {% if page.this_week %}
     <p class="rc-muted">Check-ins and check-outs since Monday {{ page.week_start | shop_date }}
-      {%- if page.this_week_total > page.this_week | length %}: the {{ page.this_week | length }} latest of {{ page.this_week_total }}{% endif %}.</p>
+      {%- if page.this_week_total > page.this_week | length %}: the {{ page.this_week | length }} latest of {{ page.this_week_total }}{% endif %}.
+      {%- if page.show_all_url %} <a href="{{ page.show_all_url }}">Show all {{ page.this_week_total }}</a>{% endif %}</p>
     <ol class="rc-changes">
       {% for item in page.this_week %}{{ change(item) }}{% endfor %}
     </ol>

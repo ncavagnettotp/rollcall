@@ -5,7 +5,7 @@ pass. All test data is invented. Tick each task with an indented "Note:" saying 
 
 ## 1. Gallery first (owner review)
 
-- [ ] 1.1 Add the view fields and gallery states (design 5 and 6), with invented data:
+- [x] 1.1 Add the view fields and gallery states (design 5 and 6), with invented data:
   - `DashboardPage` gains `show_all_url: str | None` and `upload_error: str | None`.
   - `pages/dashboard.html` shows "Show all <n>" after "the 12 latest of <n>" when
     `show_all_url` is set, and passes `upload_error` to `upload_card`.
@@ -18,6 +18,13 @@ pass. All test data is invented. Tick each task with an indented "Note:" saying 
     "upload-error"]`. Busy has `href=".../dashboard/whole-week#this-week"` and "Show all 27".
     Whole-week lists 27 changes and no "Show all". Upload-error shows the message inside the
     card. Every state is covered by the existing light/dark switch test.
+  Note: done 2026-12-03. `DashboardPage` has `show_all_url` and `upload_error`, both defaulting
+  to None. The template adds "Show all <n>" after "the 12 latest of <n>". The whole week is the
+  busy state's 12 lines plus 15 invented Monday check-ins: 23 in and 4 out, matching the numbers.
+  To make room for them, the busy state's two oldest lines moved later on Monday, to 4:47 pm and
+  5:12 pm shop time; nothing else in the approved state changed. The gallery's Home page, its two
+  states, `start_samples.py` and the Home tests are gone. The real Home page stays until 4.2.
+  The 8 new and changed tests failed first, then passed. `scripts/test.sh`: ruff clean, 1557 passed.
 - [ ] 1.2 The owner reviews the busy, whole-week and upload-error states in the gallery, in light
   and dark. Changes go back into 1.1 before anything else is built.
 

@@ -4,7 +4,8 @@ The five numbers (plan-rollcall-rewrite/design.md, Decisions: dashboard (Q6)): s
 now, sets in too long, checked in this week, checked out this week, customers with a set in the
 shop. The shop-wide numbers link to the matching search; the two weekly numbers link to the
 week's check-ins and check-outs listed on the dashboard itself (search has no date filter). A
-week starts on Monday, in the shop's time.
+week starts on Monday, in the shop's time. The list shows the latest 12, with "Show all" for the
+whole week when there are more (add-dashboard design 5).
 
 The dashboard is where most work starts, so it also has the search box, the invoice upload
 (which opens the tire set form filled from the PDF) and New customer.
@@ -55,3 +56,5 @@ class DashboardPage:
     this_week_total: int  # all of this week's, when only the latest are listed
     actions: tuple[Action, ...]  # New customer
     messages: tuple[Message, ...] = ()
+    show_all_url: str | None = None  # the whole week's list, only when this_week is cut short
+    upload_error: str | None = None  # why the last upload was refused, shown on the upload card

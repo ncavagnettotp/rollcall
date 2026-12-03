@@ -16,7 +16,6 @@ from rollcall.mockups import customer_samples as customer
 from rollcall.mockups import dashboard_samples as dashboard
 from rollcall.mockups import search_samples as search
 from rollcall.mockups import sign_in_samples as sign_in
-from rollcall.mockups import start_samples as start
 from rollcall.mockups import tire_set_samples as tire_set
 from rollcall.mockups.urls import INDEX_URL, component_url, page_url
 from rollcall.views.frame import SignedInStaff
@@ -95,7 +94,6 @@ SEARCH_TEMPLATE = "pages/search.html"
 DASHBOARD_TEMPLATE = "pages/dashboard.html"
 SIGN_IN_TEMPLATE = "pages/sign_in.html"
 ADMIN_TEMPLATE = "pages/admin.html"
-START_TEMPLATE = "start.html"
 
 
 def _frame_note() -> Mapping[str, object]:
@@ -362,31 +360,25 @@ PAGES: tuple[Page, ...] = (
                 dashboard.busy,
             ),
             State(
+                "whole-week",
+                "The whole week",
+                "After Show all 27: every check-in and check-out since Monday, newest first.",
+                DASHBOARD_TEMPLATE,
+                dashboard.whole_week,
+            ),
+            State(
                 "empty",
                 "An empty shop",
                 "A fresh install: every number is 0 and nothing has happened this week.",
                 DASHBOARD_TEMPLATE,
                 dashboard.empty,
             ),
-        ),
-    ),
-    Page(
-        "start",
-        "Home (until the dashboard)",
-        (
-            State(
-                "upload",
-                "Start from an invoice",
-                "The temporary Home page with the invoice upload, until the dashboard exists.",
-                START_TEMPLATE,
-                start.upload,
-            ),
             State(
                 "upload-error",
                 "Upload refused",
-                "An upload that isn't a PDF: the card says what to do.",
-                START_TEMPLATE,
-                start.upload_error,
+                "An upload that isn't a PDF: the dashboard again, with the card saying what to do.",
+                DASHBOARD_TEMPLATE,
+                dashboard.upload_error,
             ),
         ),
     ),

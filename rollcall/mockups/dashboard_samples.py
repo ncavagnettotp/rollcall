@@ -2,7 +2,8 @@
 
 "Today" in the gallery is Wednesday 11/18/2026, in the middle of the switch to winter tires: this
 week started Monday 11/16. The busy shop's numbers agree with the search states they open
-(142 sets and 118 customers in the shop, 5 sets in too long).
+(142 sets and 118 customers in the shop, 5 sets in too long), and its weekly numbers with the
+whole week's list (23 check-ins and 4 check-outs: the 12 latest, then 15 Monday check-ins).
 """
 
 from datetime import UTC, date, datetime
@@ -129,7 +130,7 @@ THIS_WEEK = (
         "Rack E3, RO 48188",
     ),
     _checked_in(
-        at(16, 21, 12),
+        at(16, 23, 12),
         DANA,
         "Farid Moreau",
         "265/70R17 Falken Wildpeak A/T3W",
@@ -137,24 +138,107 @@ THIS_WEEK = (
         "Yard shed 1, RO 48175",
     ),
     _checked_out(
-        at(16, 14, 47), MARCUS, "Esther Szabo", "195/65R15 Hankook Winter i*cept", "checked-out"
+        at(16, 22, 47), MARCUS, "Esther Szabo", "195/65R15 Hankook Winter i*cept", "checked-out"
     ),
 )
 
 
-def busy() -> dict:
+# Monday morning, before the 12 latest: the first winter sets of the week, all checked in.
+EARLIER = tuple(
+    _checked_in(at(16, hour, minute), by, name, title, "checked-in", place)
+    for hour, minute, by, name, title, place in (
+        (22, 30, DANA, "Odile Brenner", "215/60R16 Bridgestone Blizzak WS90", "Rack E1, RO 48172"),
+        (21, 54, MARCUS, "Kwame Asante", "225/65R17 Nokian Hakkapeliitta R5", "Rack E2, RO 48170"),
+        (21, 20, DANA, "Hollis Varga", "205/60R16 Michelin X-Ice Snow", "Rack D6, RO 48166"),
+        (20, 41, MARCUS, "Ingrid Solberg", "235/55R19 Pirelli Ice Zero FR", "Rack D5, RO 48163"),
+        (20, 3, DANA, "Teodoro Quispe", "195/65R15 Toyo Observe GSi-6", "Rack D4, RO 48160"),
+        (
+            19,
+            35,
+            DANA,
+            "Margit Halloran",
+            "225/45R17 Continental VikingContact 7",
+            "Rack D3, RO 48157",
+        ),
+        (
+            18,
+            58,
+            MARCUS,
+            "Desmond Achterberg",
+            "265/65R18 Bridgestone Blizzak DM-V2",
+            "Yard shed 2, RO 48155",
+        ),
+        (18, 12, DANA, "Yusra Haddad", "215/55R17 Michelin X-Ice Snow", "Rack C6, RO 48151"),
+        (
+            17,
+            40,
+            MARCUS,
+            "Benedikt Oyama",
+            "235/65R17 Nokian Hakkapeliitta R5 SUV",
+            "Rack C5, RO 48149",
+        ),
+        (17, 6, DANA, "Leontyne Marsh", "205/55R16 Goodyear WinterCommand", "Rack C4, RO 48146"),
+        (
+            16,
+            31,
+            DANA,
+            "Ciarán Delacroix",
+            "225/60R18 Pirelli Scorpion Winter 2",
+            "Rack C3, RO 48142",
+        ),
+        (
+            15,
+            49,
+            MARCUS,
+            "Noor Valtonen",
+            "185/65R15 Hankook Winter i*cept IZ2",
+            "Rack B6, RO 48139",
+        ),
+        (15, 18, DANA, "Augustin Pereira", "245/60R18 Toyo Observe GSi-6", "Rack B5, RO 48137"),
+        (
+            14,
+            44,
+            MARCUS,
+            "Sunniva Krol",
+            "225/55R18 Continental WinterContact SI",
+            "Rack B4, RO 48133",
+        ),
+        (14, 8, DANA, "Ezekiel Morrow", "215/65R16 General Altimax Arctic 12", "Rack A5, RO 48130"),
+    )
+)
+WHOLE_WEEK = THIS_WEEK + EARLIER
+
+
+def _week(here: str, this_week: tuple, show_all_url: str | None, upload_error=None) -> dict:
     return {
         "page": DashboardPage(
             title="Dashboard",
-            stats=stats("busy", search.IN_SHOP_SETS, 5, 23, 4, search.IN_SHOP_CUSTOMERS),
+            stats=stats(here, search.IN_SHOP_SETS, 5, 23, 4, search.IN_SHOP_CUSTOMERS),
             search_url=SEARCH_TARGET,
             upload_url=UPLOAD_TARGET,
             week_start=WEEK_START,
-            this_week=THIS_WEEK,
-            this_week_total=27,
+            this_week=this_week,
+            this_week_total=len(WHOLE_WEEK),
             actions=(NEW_CUSTOMER,),
+            show_all_url=show_all_url,
+            upload_error=upload_error,
         )
     }
+
+
+def busy() -> dict:
+    return _week("busy", THIS_WEEK, state("whole-week") + "#this-week")
+
+
+def whole_week() -> dict:
+    """After "Show all 27": the whole week, with no link."""
+    return _week("whole-week", WHOLE_WEEK, None)
+
+
+def upload_error() -> dict:
+    """An upload that isn't a PDF: the dashboard again, with the reason on the card."""
+    error = "This file isn't a PDF. Choose the invoice PDF exported from Protractor."
+    return _week("upload-error", THIS_WEEK, state("whole-week") + "#this-week", error)
 
 
 def empty() -> dict:

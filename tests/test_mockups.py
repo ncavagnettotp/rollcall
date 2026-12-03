@@ -9,6 +9,7 @@ has a label, and there are no inline styles or scripts (the content security pol
 import dataclasses
 import re
 import runpy
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -104,14 +105,13 @@ def parse(html: str) -> PageParts:
 # --- the registry -----------------------------------------------------------------------------
 
 
-def test_registry_lists_the_frame_the_six_planned_pages_and_the_temporary_home():
+def test_registry_lists_the_frame_and_the_six_planned_pages():
     assert [page.slug for page in samples.PAGES] == [
         "frame",
         "tire-set",
         "customer",
         "search",
         "dashboard",
-        "start",
         "sign-in",
         "admin",
     ]
@@ -401,37 +401,6 @@ def test_a_pdf_with_no_text_opens_the_form_empty(gallery):
     assert 'name="front_size" type="text" value=""' in html
     assert radios(html) == {"new": (True, False)}
     assert SAMPLE_INVOICE_URL in parse(html).targets
-
-
-# --- the temporary Home page with the upload card -------------------------------------------
-
-
-def start_html(gallery, state: str) -> str:
-    response = gallery.get(f"/mockups/pages/start/{state}")
-    assert response.status_code == 200
-    return response.text
-
-
-def test_home_has_the_upload_card(gallery):
-    html = start_html(gallery, "upload")
-    assert "Rollcall is running" in html
-    assert 'type="file"' in html and 'name="invoice"' in html and "multipart/form-data" in html
-    assert "from-pdf" in targets_under(html, "/mockups/pages/tire-set/")
-    assert 'role="alert"' not in html
-
-
-def test_a_refused_upload_says_what_to_do(gallery):
-    html = start_html(gallery, "upload-error")
-    assert "This file isn&#39;t a PDF." in html or "This file isn't a PDF." in html
-    assert 'role="alert"' in html
-    assert 'aria-invalid="true"' in html
-
-
-def test_home_and_dashboard_share_the_upload_card(gallery):
-    def card(html: str) -> str:
-        return re.search(r'<form[^>]*class="rc-upload".*?</form>', html, flags=re.S).group(0)
-
-    assert card(start_html(gallery, "upload")) == card(dashboard_html(gallery, "busy"))
 
 
 def test_check_in_step_asks_for_date_ro_and_location(gallery):
@@ -729,7 +698,7 @@ def test_archived_filter_shows_archived_customers_and_sets_without_actions(galle
 
 # --- the dashboard (task 3.3) ----------------------------------------------------------------
 
-DASHBOARD_STATES = ["busy", "empty"]
+DASHBOARD_STATES = ["busy", "whole-week", "empty", "upload-error"]
 STAT_LABELS = (
     "Sets in the shop",
     "In too long",
@@ -798,6 +767,44 @@ def test_weekly_numbers_open_this_weeks_list(gallery):
     assert 'id="this-week"' in html
     assert count_class(html, "change") == len(page.this_week) == 12
     assert "12 latest of 27" in html
+
+
+def test_a_cut_short_week_links_to_the_whole_week(gallery):
+    page = dashboard_page("busy")
+    assert page.show_all_url == "/mockups/pages/dashboard/whole-week#this-week"
+    html = dashboard_html(gallery, "busy")
+    link = re.search(r'<a href="([^"]*)"[^>]*>\s*Show all 27\s*</a>', html)
+    assert link and link.group(1) == page.show_all_url
+
+
+def test_the_whole_week_lists_every_change_newest_first(gallery):
+    page = dashboard_page("whole-week")
+    assert page.show_all_url is None
+    assert len(page.this_week) == page.this_week_total == 27
+    assert list(page.this_week[:12]) == list(dashboard_page("busy").this_week)
+    times = [item.at for item in page.this_week]
+    assert times == sorted(times, reverse=True)
+    weekly = {stat.kind.value: stat.value for stat in page.stats}
+    assert weekly["checked_in"] == sum(": checked in" in item.text for item in page.this_week)
+    assert weekly["checked_out"] == sum(": checked out" in item.text for item in page.this_week)
+    html = dashboard_html(gallery, "whole-week")
+    assert count_class(html, "change") == 27
+    assert "Show all" not in html and "latest of" not in html
+
+
+def test_every_weekly_change_falls_in_the_week():
+    """Monday 11/16/2026 00:00 in the shop (six hours behind UTC) is 06:00 UTC."""
+    monday = datetime(2026, 11, 16, 6, 0, tzinfo=UTC)
+    assert all(item.at >= monday for item in dashboard_page("whole-week").this_week)
+
+
+def test_a_refused_upload_says_what_to_do_on_the_dashboard(gallery):
+    html = dashboard_html(gallery, "upload-error")
+    card = re.search(r'<form[^>]*class="rc-upload".*?</form>', html, flags=re.S).group(0)
+    assert "This file isn&#39;t a PDF." in card or "This file isn't a PDF." in card
+    assert 'role="alert"' in card and 'aria-invalid="true"' in card
+    assert count_class(html, "rc-stat") == 5  # the rest of the dashboard is still there
+    assert 'role="alert"' not in dashboard_html(gallery, "busy")
 
 
 def test_dashboard_starts_the_common_jobs(gallery):
