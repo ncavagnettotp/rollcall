@@ -316,7 +316,7 @@ the gallery.
 
 ## 8. What to try (shop owner, in a browser)
 
-- [ ] 8.1 Owner sign-off:
+- [x] 8.1 Owner sign-off:
   1. Run `docker compose up -d --build` and sign in. Home has "Start from an invoice".
   2. Choose a photo or any non-PDF file and press Read the invoice. The card says it isn't a PDF.
   3. Upload a real invoice from Protractor for a customer who isn't in Rollcall yet. Check the
@@ -336,6 +336,8 @@ the gallery.
      anyway.
   9. Upload an invoice and leave without saving. Nothing appears in any customer's history.
   10. Look at the new screens you approved in the gallery. The real pages match them.
+  Note: done 2026-12-03 on the owner's own stack (port 8080) with real Protractor invoices,
+  which stayed out of git. The owner reported everything looked good.
 
 ## Workflow follow-up
 
