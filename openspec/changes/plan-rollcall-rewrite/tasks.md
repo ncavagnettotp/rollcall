@@ -93,8 +93,11 @@ specs under `openspec/specs/`. Do not start the next task until the previous one
   check in / check out with stays kept; list and search; version-checked saves; change history
   with staff name (fold in `audit-history`, or split into `add-audit-history` if the spec exceeds
   roughly ten requirements; record the choice in its proposal).
-- [ ] 5.5 `add-pdf-prefill`: upload limits, PDF archive, suggested values, side-by-side review,
+- [x] 5.5 `add-pdf-prefill`: upload limits, PDF archive, suggested values, side-by-side review,
   customer suggestions by similar name, synthetic test PDFs, `samples/private/` for real ones.
+  Note: archived 2026-12-03 as `archive/2026-12-03-add-pdf-prefill` after the owner's sign-off.
+  New `openspec/specs/pdf-prefill/`; `tire-inventory` (stays link their invoice) and
+  `audit-history` (check-in names the invoice) updated.
 - [ ] 5.6 `add-dashboard`: each stat with its exact counting rule, using check-in state and the
   current stay.
 - [ ] 5.7 `add-operations`: host choice, HTTPS with a shop-trusted certificate, start after
