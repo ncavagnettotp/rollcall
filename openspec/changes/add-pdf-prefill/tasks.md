@@ -299,10 +299,20 @@ the gallery.
       warnings or errors.
     In a first run Marcus won all 20 rounds. With the sending order swapped on even rounds, each
     won 5 of 10 in both parts: whoever reaches the lock first wins.
-- [ ] 7.3 Timing: on the 5,000-customer scratch database from the last change, time the upload of
+- [x] 7.3 Timing: on the 5,000-customer scratch database from the last change, time the upload of
   the sample (reading and suggestions) and the opening of the form.
   - Verify: each takes under 1 s. If the suggestions take over 0.2 s, add a `gin_trgm_ops` index
     in a new migration and measure again.
+  - Note: the last change's scratch data was its throwaway stack's, which no longer exists. So
+    its seed (5,000 invented customers, 10,000 sets, about 30,000 stays) was run again on top of
+    the 7.1 throwaway stack, with its stays limited to the seeded sets (the walkthrough's sets
+    already had open stays). Total: 5,001 customers, 10,023 sets, 30,045 stays. Slowest of 5
+    runs, from outside the stack:
+    - upload of the sample (already stored): 0.023 s; 5 first uploads: 0.012 s
+    - opening the new-set form, exact match: 0.020 s; similar names only: 0.019 s
+    - opening the check-in form: 0.003 s
+    Inside the app container, `suggest_customers` took at most 15 ms (exact, similar only, and
+    nobody). `checked_out_sets` took at most 1.1 ms. No index added.
 
 ## 8. What to try (shop owner, in a browser)
 

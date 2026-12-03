@@ -260,7 +260,8 @@ instead" link is `/invoices/{id}/sets/{set_id}/check-in`, whose route is task 6.
 **No index.** At about 5,000 customers a sequential `similarity()` scan is a few milliseconds
 (task 6.3 of `add-customers-and-tire-inventory` measured far heavier search
 work over 5,000 customers at 0.3 s at worst). A `gin_trgm_ops` index is added only if the running-stack timing in
-this change says so.
+this change says so. It didn't (task 7.3): at 5,001 customers the suggestion query took at most
+15 ms, and opening the form at most 0.02 s. No index.
 
 ### 7. The shop's own phone
 
