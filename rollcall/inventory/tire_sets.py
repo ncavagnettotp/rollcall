@@ -15,7 +15,7 @@ from rollcall.db import transaction
 from rollcall.inventory import pages, rules, store
 from rollcall.inventory.customers import archived_message, posted_version
 from rollcall.inventory.pages import customer_url, set_url
-from rollcall.views.shared import Action, Conflict, Message
+from rollcall.views.shared import Action, Conflict, Link, Message
 from rollcall.views.tire_set import (
     Accessories,
     CheckInForm,
@@ -225,7 +225,13 @@ def details(values: rules.TireSetValues) -> TireSetDetails:
 
 
 def stay(row: store.StayRow) -> Stay:
-    return Stay(row.checked_in_on, row.ro_number, row.location, row.checked_out_on, None)
+    """A stay, linking the invoice it was checked in from: "Invoice 900123", or just "Invoice"
+    when no number was read from it."""
+    invoice = None
+    if row.invoice_id is not None:
+        label = f"Invoice {row.invoice_number}" if row.invoice_number else "Invoice"
+        invoice = Link(label, f"/invoices/{row.invoice_id}.pdf")
+    return Stay(row.checked_in_on, row.ro_number, row.location, row.checked_out_on, invoice)
 
 
 def set_actions(tire_set_id: int, status: Status) -> tuple[Action, ...]:

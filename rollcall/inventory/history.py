@@ -59,6 +59,8 @@ def _checked_in(detail: dict) -> str:
         text += f" at {detail['location']}"
     if detail.get("ro_number"):
         text += f", RO {detail['ro_number']}"
+    if detail.get("invoice"):  # checked in from an invoice (add-pdf-prefill design 9)
+        text += f", invoice {detail['invoice']}"
     return text
 
 

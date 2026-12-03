@@ -365,3 +365,32 @@ def test_two_staff_check_the_set_in_at_once(
     seen = [text(who.get(f"/sets/{renata.set}")) for who, _ in forms]
     assert sum("Checked in. " in page for page in seen) == 1
     assert sum("Already checked in by" in page for page in seen) == 1
+
+
+# --- the stay's invoice on the set page (tire-inventory delta: "A stay's invoice") ------------
+
+
+def invoice_links(page: str) -> list[tuple[str, str]]:
+    """(url, label) of every link to an invoice PDF on the page."""
+    return [
+        (url, re.sub(r"<[^>]+>", "", label).strip())
+        for url, label in re.findall(r'<a href="(/invoices/\d+\.pdf)">(.*?)</a>', page)
+    ]
+
+
+def test_only_the_stay_from_an_invoice_links_it(browser, renata):
+    _, fields = open_form(browser, renata.url)
+    redirected_to_set(save(browser, renata.url, fields), renata.set)
+    page = text(browser.get(f"/sets/{renata.set}"))
+    assert "2 stays" in page
+    assert invoice_links(page) == [(renata.invoice.pdf_url, "Invoice 900123")]
+    current = page.index("rc-current")
+    assert current < page.index(renata.invoice.pdf_url) < page.index("</li>", current)
+
+
+def test_an_invoice_without_a_number_is_linked_as_invoice(browser, client, make_customer, make_set):
+    renata = Renata(browser, client, make_customer, make_set, invoice_changes={"900123": None})
+    _, fields = open_form(browser, renata.url)
+    redirected_to_set(save(browser, renata.url, fields), renata.set)
+    page = text(browser.get(f"/sets/{renata.set}"))
+    assert invoice_links(page) == [(renata.invoice.pdf_url, "Invoice")]

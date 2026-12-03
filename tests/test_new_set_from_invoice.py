@@ -160,6 +160,9 @@ def test_saving_for_a_returning_customer(browser, client, dana, make_customer, h
         ("set_added", "Dana Whitfield"),
         ("checked_in", "Dana Whitfield"),
     ]
+    assert "Checked in at Rack B3, RO 48213, invoice 900123" in text(
+        browser.get(f"/customers/{renata}")
+    )
     assert history[-1][2:] == (
         tire_set,
         {

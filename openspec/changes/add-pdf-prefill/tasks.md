@@ -229,15 +229,25 @@ the gallery.
     tests: the made-up last names ("Zab" + 8 letters) grew similar enough to each other to be
     suggested, and the "typo" could swap two equal letters. They are now 14 random letters, and
     `typo()` swaps two that differ. After that, 5 full runs were clean. Suite: 1552.
-- [ ] 6.3 Update the history wording (design 9) and `tests/test_history_wording.py`:
+- [x] 6.3 Update the history wording (design 9) and `tests/test_history_wording.py`:
   - "Checked in at Rack B3, RO 48213, invoice 900123"
   - "Checked in, RO 48213, invoice 900123"
   - old rows without an invoice read as before
   - Verify: the tests fail, then pass.
-- [ ] 6.4 The tire set page's stays show "Invoice <n>" linking to `/invoices/{id}.pdf` (the
+  - Note: 4 wording cases (with and without location and RO) failed first, and so did a new
+    check that the customer page shows "Checked in at Rack B3, RO 48213, invoice 900123" after
+    a save from an invoice. The old cases, without an invoice key, passed before and after.
+    `history._checked_in` appends ", invoice <n>". Suite: 1556.
+- [x] 6.4 The tire set page's stays show "Invoice <n>" linking to `/invoices/{id}.pdf` (the
   tire-inventory delta).
   - Verify: a test opens a set with one stay from an invoice and one by hand and finds the link
     only on the first.
+  - Note: 2 tests in `tests/test_check_in_from_invoice.py`. The first finds the link only once,
+    inside the current stay. The second checks that an invoice without a number is linked as
+    just "Invoice", as design 10 titles it. Both failed first (no links). `store.stays` now
+    joins the invoice, and `tire_sets.stay()` builds the link; the template already drew it.
+    The URL is written out in `tire_sets.py`, because `invoices.routes` imports
+    `tire_sets` and importing back would be circular. Suite: 1558.
 
 ## 7. Running stack
 

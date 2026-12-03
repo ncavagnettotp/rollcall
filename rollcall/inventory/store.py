@@ -433,13 +433,17 @@ class StayRow:
     ro_number: str | None
     location: str | None
     checked_out_on: date | None  # None for the stay in the shop now
+    invoice_id: int | None = None  # the invoice it was checked in from
+    invoice_number: str = ""  # that invoice's number, "" when none was read
 
 
 def stays(conn: psycopg.Connection, tire_set_id: int) -> list[StayRow]:
-    """The set's stays, newest first."""
+    """The set's stays, newest first, each with the invoice it was checked in from, if any."""
     rows = conn.execute(
-        "SELECT checked_in_on, ro_number, location, checked_out_on FROM stays"
-        " WHERE tire_set_id = %s ORDER BY checked_in_on DESC, id DESC",
+        "SELECT s.checked_in_on, s.ro_number, s.location, s.checked_out_on, s.invoice_id,"
+        " coalesce(i.read_values ->> 'invoice_number', '')"
+        " FROM stays s LEFT JOIN invoices i ON i.id = s.invoice_id"
+        " WHERE s.tire_set_id = %s ORDER BY s.checked_in_on DESC, s.id DESC",
         (tire_set_id,),
     ).fetchall()
     return [StayRow(*row) for row in rows]

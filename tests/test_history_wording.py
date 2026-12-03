@@ -32,8 +32,24 @@ def test_simple_actions(action, detail, shown):
     ],
 )
 def test_checked_in_leaves_out_what_is_missing(location, ro_number, shown):
+    """Rows written before add-pdf-prefill have no invoice key, and read exactly as before."""
     detail = {"date": "2026-11-18", "location": location, "ro_number": ro_number}
     assert describe("checked_in", detail) == shown
+
+
+@pytest.mark.parametrize(
+    ("location", "ro_number", "shown"),
+    [
+        ("Rack B3", "48213", "Checked in at Rack B3, RO 48213, invoice 900123"),
+        (None, "48213", "Checked in, RO 48213, invoice 900123"),
+        ("Rack B3", None, "Checked in at Rack B3, invoice 900123"),
+        (None, None, "Checked in, invoice 900123"),
+    ],
+)
+def test_checked_in_from_an_invoice_names_it(location, ro_number, shown):
+    """add-pdf-prefill design.md decision 9."""
+    detail = {"date": "2026-11-18", "location": location, "ro_number": ro_number}
+    assert describe("checked_in", detail | {"invoice": "900123"}) == shown
 
 
 def changed(field, before, after, action="set_changed"):
