@@ -251,7 +251,7 @@ the gallery.
 
 ## 7. Running stack
 
-- [ ] 7.1 Rebuild and start the stack on a throwaway copy (`docker compose -p rollcall-walk`, port
+- [x] 7.1 Rebuild and start the stack on a throwaway copy (`docker compose -p rollcall-walk`, port
   8091, random secrets set in the shell). In a browser as signed-in staff:
   - upload the sample invoice and save a new customer and set
   - upload it again, choose "Check in this set instead" (after checking the set out) and save
@@ -261,6 +261,26 @@ the gallery.
     clean `docker compose logs app`. The PDF shows beside the form on desktop. The stored file is
     under `/data/invoices/` in the container and survives `docker compose -p rollcall-walk up -d
     --force-recreate`.
+  - Note: Playwright drove Chrome as Dana and Marcus, made by a fresh setup on the throwaway
+    stack. The walkthrough made 40 checks, all passing on a clean run:
+    - a new customer and set from the sample, then check out
+    - the same set checked in again from the invoice
+    - Home's refusals: a photo, 11 MB, an empty file, no file
+    - "already saved" and Save anyway
+    - a wrong size, a similar name only (the browser asks to choose), New customer without a
+      phone
+    - the customer archived meanwhile
+    - on the check-in form: changed, checked in and archived meanwhile
+    The sample invoice is dated before the day it was checked out, so the existing "not before
+    the last check-out" rule refused it, naming the date to use. That is as specified; the run
+    then typed today's date. The size check covered 8 pages and refused forms at 360 and 1280
+    px, light and dark: no sideways scroll. The PDF is beside the form at 1280; at 360 it is the
+    "Open the invoice" link, as the approved CSS says. The console only had the browser's own
+    note of each 409, 413 and 422 refusal (9 in the walkthrough), and no script errors. The app
+    log had 247 lines, none a warning or error, read before recreating. Two files are on
+    `/data/invoices/` for 2 invoice rows. After `--force-recreate` their sha256s are unchanged,
+    and the PDF is still served to staff (sign-in for others). Invoice ids skip numbers (1, then
+    6), because a repeated upload's `ON CONFLICT` uses up a sequence value. That is harmless.
 - [ ] 7.2 Concurrency on the running stack: two sessions (separate cookie jars, an `Origin`
   header) upload the same PDF and save new sets from it at the same time, 10 rounds. Then two
   sessions press save on "Check in this set instead" for the same set, 10 rounds.
