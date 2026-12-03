@@ -472,7 +472,7 @@ def _check_out(request: Request, tire_set_id: int, back: str) -> RedirectRespons
 # --- check in -----------------------------------------------------------------------------------
 
 
-def _locked_for_check_in(conn, tire_set_id: int, shop_timezone):
+def locked_for_check_in(conn, tire_set_id: int, shop_timezone):
     """The customer and set, locked in that order, and why they can't be checked in, if so."""
     customer_id = store.customer_of_set(conn, tire_set_id)
     if customer_id is None:
@@ -489,7 +489,7 @@ def _locked_for_check_in(conn, tire_set_id: int, shop_timezone):
     return tire_set, refusal
 
 
-def _refused(conn, token: str, tire_set_id: int, refusal: dict) -> RedirectResponse:
+def refused(conn, token: str, tire_set_id: int, refusal: dict) -> RedirectResponse:
     account_store.set_flash(conn, token, [refusal])
     return RedirectResponse(set_url(tire_set_id), status_code=303)
 
@@ -518,9 +518,9 @@ def _open_check_in(request: Request, tire_set_id: int):
     """The shop's today, or the answer when the set can't be checked in."""
     settings = request.app.state.settings
     with transaction(request.app.state.pool) as conn:
-        _, refusal = _locked_for_check_in(conn, tire_set_id, settings.shop_timezone)
+        _, refusal = locked_for_check_in(conn, tire_set_id, settings.shop_timezone)
         if refusal:
-            return _refused(conn, request.state.staff.session_token, tire_set_id, refusal)
+            return refused(conn, request.state.staff.session_token, tire_set_id, refusal)
         return store.shop_today(conn, settings.shop_timezone.key)
 
 
@@ -532,7 +532,7 @@ async def check_in(request: Request, tire_set_id: int):
     except UniqueViolation:
         # The set gained an open stay past the lock: the database's own guard (design.md
         # decision 5). Answer as for any check-in that came second.
-        result = await run_in_threadpool(_after_second_open_stay, request, tire_set_id)
+        result = await run_in_threadpool(after_second_open_stay, request, tire_set_id)
     if isinstance(result, Response):
         return result
     summary = Message(values_need_fixing(len(result), "the set can be checked in"), "error")
@@ -546,9 +546,9 @@ def _check_in(request: Request, tire_set_id: int, typed: CheckInInput):
     staff = request.state.staff
     settings = request.app.state.settings
     with transaction(request.app.state.pool) as conn:
-        tire_set, refusal = _locked_for_check_in(conn, tire_set_id, settings.shop_timezone)
+        tire_set, refusal = locked_for_check_in(conn, tire_set_id, settings.shop_timezone)
         if refusal:
-            return _refused(conn, staff.session_token, tire_set_id, refusal)
+            return refused(conn, staff.session_token, tire_set_id, refusal)
         today = store.shop_today(conn, settings.shop_timezone.key)
         stay, errors = rules.check_stay(typed, today, earliest=tire_set.last_checked_out_on)
         if errors:
@@ -558,12 +558,12 @@ def _check_in(request: Request, tire_set_id: int, typed: CheckInInput):
     return RedirectResponse(set_url(tire_set_id), status_code=303)
 
 
-def _after_second_open_stay(request: Request, tire_set_id: int) -> RedirectResponse:
+def after_second_open_stay(request: Request, tire_set_id: int) -> RedirectResponse:
     settings = request.app.state.settings
     with transaction(request.app.state.pool) as conn:
         tire_set = store.lock_tire_set(conn, tire_set_id)
         refusal = already(conn, tire_set, "checked_in", "checked in", settings.shop_timezone)
-        return _refused(conn, request.state.staff.session_token, tire_set_id, refusal)
+        return refused(conn, request.state.staff.session_token, tire_set_id, refusal)
 
 
 # --- archive and restore ------------------------------------------------------------------------
@@ -604,6 +604,6 @@ def _archive_or_restore(request: Request, tire_set_id: int, archive: bool) -> Re
         elif archive and tire_set.open_stay is not None:
             refusal = {"text": "Check the set out before archiving it.", "kind": "error"}
         if refusal:
-            return _refused(conn, staff.session_token, tire_set_id, refusal)
+            return refused(conn, staff.session_token, tire_set_id, refusal)
         store.set_tire_set_archived(conn, tire_set, archive, by=staff.account_id)
     return RedirectResponse(set_url(tire_set_id), status_code=303)

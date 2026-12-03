@@ -353,6 +353,20 @@ The POST does everything in one transaction, under the existing lock order (cust
 3. Then call `store.start_stay(..., invoice_id=…)`.
 4. The check-in date's rule ("not before the last check-out") is the existing one.
 
+**As built (task 6.2):**
+- **What counts as changed.** Sizes are compared in their standard form, other text ignoring
+  case and spacing. A value equal to the stored one keeps the stored spelling and isn't named.
+- **The message** names the changed fields in the form's order: "The invoice changed how it is
+  stored, the wheel description, the lug nuts, the vehicle and the plate."
+- **Opening the form refuses too.** Like the set page's own Check in, the GET locks the customer
+  and the set. An archived set, an archived customer or a set already in the shop goes back to
+  the set page with the existing message, before any form is shown.
+- **Save conflict.** The card's "load their version" opens this check-in form again. Mistakes
+  give 422 and a conflict 409, both beside the invoice. Cancel goes back to the new-set form.
+- **Reuse.** `tire_sets.locked_for_check_in`, `refused` and `after_second_open_stay` are now
+  public, and `store.check_in` takes `invoice_id`. The page shows the set's customer chip and
+  no Customer card.
+
 **Hidden fields.** The forms post the existing tire set fields and check-in fields. The new set
 form adds `customer` (an id or `new`), `first_name`, `last_name`, `phone` and `email` (the
 names the approved template already uses), plus `seen_uses` and `confirm`.

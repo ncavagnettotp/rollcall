@@ -16,7 +16,7 @@ import psycopg
 import pytest
 
 from tests.conftest import unique_phone
-from tests.test_customer_suggestions import letters, their_invoice
+from tests.test_customer_suggestions import letters, their_invoice, typo
 from tests.test_invoice_upload import form_url, upload
 
 CHOOSE = "Choose the customer: one of these, or New customer from the invoice."
@@ -243,8 +243,7 @@ def test_a_mistake_in_the_form_saves_nothing(browser, client):
 def test_a_similar_name_only_must_be_chosen(browser, client, make_customer):
     last = letters()
     renata = make_customer("Renata", last)
-    typo = last[:4] + last[5] + last[4] + last[6:]
-    invoice_ = Invoice(browser, typo)
+    invoice_ = Invoice(browser, typo(last))
     fields = invoice_.open(browser)
     assert "customer" not in fields  # nothing chosen
     response = invoice_.save(browser, fields, location="Rack B3")

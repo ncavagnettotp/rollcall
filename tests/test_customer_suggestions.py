@@ -311,8 +311,22 @@ def browser(signed_in_client, make_account):
 
 
 def letters() -> str:
-    """A made-up last name no other test uses."""
-    return "Zab" + "".join(chr(ord("a") + int(c, 16)) for c in uuid.uuid4().hex[:8])
+    """A made-up last name no other test uses: 14 random letters, so two of them share almost no
+    trigrams and "Renata <one>" is never similar to "Renata <another>" (about 0.2, well under
+    the 0.45 threshold)."""
+    number = uuid.uuid4().int
+    name = ""
+    for _ in range(14):
+        number, letter = divmod(number, 26)
+        name += chr(ord("a") + letter)
+    return name.capitalize()
+
+
+def typo(name: str) -> str:
+    """The name with two neighbouring letters swapped: the first pair (after the first four
+    letters) that differ, so it is never the name itself."""
+    i = next(i for i in range(4, len(name) - 1) if name[i] != name[i + 1])
+    return name[:i] + name[i + 1] + name[i] + name[i + 2 :]
 
 
 def their_invoice(last: str, phone: str, email: str, **changes) -> bytes:
@@ -360,8 +374,7 @@ def test_a_returning_customer_is_listed_and_chosen(browser, make_customer):
 def test_a_similar_name_only_chooses_nothing(browser, make_customer):
     last = letters()
     renata = make_customer("Renata", last)
-    typo = last[:4] + last[5] + last[4] + last[6:]  # two letters swapped
-    _, page = open_form(browser, their_invoice(typo, unique_phone(), new_email()))
+    _, page = open_form(browser, their_invoice(typo(last), unique_phone(), new_email()))
     assert f"<b>Renata {last}</b>" in page
     assert str(renata) in radio(page, str(renata))
     assert checked(page) == []

@@ -209,7 +209,7 @@ the gallery.
     passed 10 runs of 10. (A first version with a barrier passed even without the lock, so
     it was replaced.) The Customer card now shows the choice message and the New customer
     fields' mistakes. Checking before locking, and the statuses, are in design 8. Suite: 1537.
-- [ ] 6.2 Write `tests/test_check_in_from_invoice.py` for every scenario of "Checking a returning
+- [x] 6.2 Write `tests/test_check_in_from_invoice.py` for every scenario of "Checking a returning
   set in from an invoice", plus these:
   - **The message** names exactly the changed fields, or says nothing differs.
   - **A blank never wipes:** an invoice without a VIN keeps the stored VIN, and an untouched
@@ -220,6 +220,15 @@ the gallery.
     one set of history lines.
   - Verify: the tests fail. Then implement the routes, reusing the edit and check-in locks and
     messages, and verify they pass.
+  - Note: 15 tests, all on a Renata and an invoice of their own. The set is stored as the sample
+    invoice describes it except the plate, with a season, notes and center caps the invoice
+    doesn't give. 13 failed first with 404 (no route); 1 was a mistake in the test, fixed; the
+    sets-offered test passed, since 5.1 built that. The at-once test holds the customer's row
+    until both saves wait on it: one stay and one set of history lines, 10 runs of 10. The
+    full suite then failed now and then in the 5.1 and 6.1 form tests. Two causes, both in the
+    tests: the made-up last names ("Zab" + 8 letters) grew similar enough to each other to be
+    suggested, and the "typo" could swap two equal letters. They are now 14 random letters, and
+    `typo()` swaps two that differ. After that, 5 full runs were clean. Suite: 1552.
 - [ ] 6.3 Update the history wording (design 9) and `tests/test_history_wording.py`:
   - "Checked in at Rack B3, RO 48213, invoice 900123"
   - "Checked in, RO 48213, invoice 900123"

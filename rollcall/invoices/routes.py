@@ -6,12 +6,13 @@ arrives), then the multipart form, then the file itself (pypdf, in a worker thre
 are the file and its row written. A refusal shows the Home page's card again with what to do.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
+from psycopg.errors import UniqueViolation
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -19,9 +20,18 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from rollcall.accounts import store as account_store
 from rollcall.db import transaction
 from rollcall.inventory import rules, store
-from rollcall.inventory.customers import archived_message
-from rollcall.inventory.pages import customer_url, set_url
-from rollcall.inventory.tire_sets import checked_in_message, typed_check_in, typed_set
+from rollcall.inventory.customers import archived_message, posted_version
+from rollcall.inventory.pages import customer_url, set_title, set_url
+from rollcall.inventory.tire_sets import (
+    after_second_open_stay,
+    as_typed,
+    checked_in_message,
+    form_page,
+    locked_for_check_in,
+    refused,
+    typed_check_in,
+    typed_set,
+)
 from rollcall.invoices import reading
 from rollcall.invoices.files import invoice_path, store_pdf
 from rollcall.invoices.reading import ReadInvoice, UnreadablePdf
@@ -38,7 +48,7 @@ from rollcall.invoices.store import (
     suggest_customers,
 )
 from rollcall.views.customer import CustomerInput as NewCustomer
-from rollcall.views.shared import Link, Message
+from rollcall.views.shared import Conflict, Link, Message
 from rollcall.views.start import StartPage
 from rollcall.views.tire_set import (
     AlreadyUsed,
@@ -416,5 +426,180 @@ def _save_new_set(request: Request, invoice_id: int, typed: Typed):
         tire_set_id = store.insert_tire_set(
             conn, customer_id, values, stay, by=staff.account_id, invoice_id=invoice_id
         )
+        account_store.set_flash(conn, staff.session_token, [checked_in_message(stay)])
+    return RedirectResponse(set_url(tire_set_id), status_code=303)
+
+
+# --- checking a returning set in from it --------------------------------------------------------
+
+# What the message calls each field, in the form's order (store.SET_FIELDS).
+FIELD_NAMES = {
+    "front_size": "the front size",
+    "rear_size": "the rear size",
+    "brand_model": "the brand and model",
+    "on_wheels": "how it is stored",
+    "wheel_description": "the wheel description",
+    "season": "the season",
+    "lug_nuts": "the lug nuts",
+    "center_caps": "the center caps",
+    "centering_rings": "the centering rings",
+    "tpms_sensors": "the TPMS sensors",
+    "vehicle": "the vehicle",
+    "vin": "the VIN",
+    "plate": "the plate",
+    "notes": "the notes",
+}
+ACCESSORIES = ("lug_nuts", "center_caps", "centering_rings", "tpms_sensors")
+
+
+def _said(field: str, value: str) -> bool:
+    """Whether the invoice gives this field: an accessory only as yes or no, how it is stored
+    only when it says so, anything else when it isn't blank."""
+    if field in ACCESSORIES:
+        return value in ("yes", "no")
+    if field == "on_wheels":
+        return value in ("wheels", "tires")
+    return bool(value.strip())
+
+
+def _same(field: str, stored: str, read: str) -> bool:
+    if field in ("front_size", "rear_size"):
+        return (rules.parse_size(read) or read) == (rules.parse_size(stored) or stored)
+    return " ".join(read.split()).casefold() == " ".join(stored.split()).casefold()
+
+
+def overlay(stored: TireSetInput, read: TireSetInput) -> tuple[TireSetInput, list[str]]:
+    """The stored set with every value the invoice gives in place of its own (a blank never
+    wipes one), and the fields that changed."""
+    changed = {
+        field: getattr(read, field)
+        for field in FIELD_NAMES
+        if _said(field, getattr(read, field))
+        and not _same(field, getattr(stored, field), getattr(read, field))
+    }
+    return replace(stored, **changed), list(changed)
+
+
+def changed_message(fields: list[str]) -> Message:
+    """ "The invoice changed the plate and the vehicle.", or that nothing differs."""
+    if not fields:
+        return Message("Nothing on the set differs from the invoice.")
+    names = [FIELD_NAMES[field] for field in fields]
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    return Message(f"The invoice changed {listed}.")
+
+
+def check_in_url(invoice_id: int, tire_set_id: int) -> str:
+    return f"{invoice_url(invoice_id)}/sets/{tire_set_id}/check-in"
+
+
+def check_in_form(
+    invoice_id: int,
+    tire_set: store.LockedTireSet,
+    filename: str,
+    read: ReadInvoice,
+    *,
+    values: TireSetInput,
+    check_in: CheckInInput,
+    **changes,
+) -> TireSetForm:
+    name = set_title(*tire_set.name_parts)
+    source = f"invoice {read.invoice_number}" if read.invoice_number else "the invoice"
+    url = invoice_url(invoice_id)
+    return TireSetForm(
+        heading=f"Check in {name} from {source}",
+        action_url=check_in_url(invoice_id, tire_set.id),
+        cancel_url=f"{url}/new-set",
+        submit_label="Save and check in",
+        values=values,
+        check_in=check_in,
+        invoice=Invoice(filename, f"{url}.pdf", read.invoice_number),
+        version=tire_set.version,
+        **changes,
+    )
+
+
+@router.get("/invoices/{invoice_id:int}/sets/{tire_set_id:int}/check-in")
+async def check_in_from_invoice(request: Request, invoice_id: int, tire_set_id: int):
+    found = await run_in_threadpool(_open_check_in, request, invoice_id, tire_set_id)
+    if isinstance(found, Response):
+        return found
+    filename, read, tire_set, customer = found
+    values, changed = overlay(as_typed(tire_set.values), read.tire_set)
+    form = check_in_form(
+        invoice_id, tire_set, filename, read, values=values, check_in=read.check_in
+    )
+    messages = (*read_messages(read), changed_message(changed))
+    page = form_page(customer, form, form.heading, messages)
+    return render(request, "pages/tire_set.html", {"page": page})
+
+
+def _open_check_in(request: Request, invoice_id: int, tire_set_id: int):
+    """The invoice, the locked set and its customer; or 404, or back to the set with why it
+    can't be checked in (the set page's own messages)."""
+    shop_timezone = request.app.state.settings.shop_timezone
+    with transaction(request.app.state.pool) as conn:
+        found = read_invoice(conn, invoice_id)
+        if found is None:
+            raise HTTPException(404)
+        tire_set, refusal = locked_for_check_in(conn, tire_set_id, shop_timezone)
+        if refusal:
+            return refused(conn, request.state.staff.session_token, tire_set_id, refusal)
+        customer = store.read_customer(conn, tire_set.customer_id, shop_timezone.key)
+        return *found, tire_set, customer
+
+
+@router.post("/invoices/{invoice_id:int}/sets/{tire_set_id:int}/check-in")
+async def save_check_in_from_invoice(request: Request, invoice_id: int, tire_set_id: int):
+    """Save the changed details and start a new stay with the invoice attached, in one
+    transaction; or refuse, changing nothing."""
+    form = await read_form(request, max_bytes=FORM_BYTES, max_fields=FORM_FIELDS)
+    typed, typed_stay = typed_set(form), typed_check_in(form)
+    version = posted_version(form)
+    try:
+        result = await run_in_threadpool(
+            _save_check_in, request, invoice_id, tire_set_id, typed, typed_stay, version
+        )
+    except UniqueViolation:
+        # Checked in past the lock: the database's own guard. Answer as any second check-in.
+        result = await run_in_threadpool(after_second_open_stay, request, tire_set_id)
+    if isinstance(result, Response):
+        return result
+    status, messages, filename, read, tire_set, customer, changes = result
+    page_form = check_in_form(
+        invoice_id, tire_set, filename, read, values=typed, check_in=typed_stay, **changes
+    )
+    page = form_page(customer, page_form, page_form.heading, messages)
+    return render(request, "pages/tire_set.html", {"page": page}, status)
+
+
+def _save_check_in(request: Request, invoice_id: int, tire_set_id: int, typed, typed_stay, version):
+    """Save and return the redirect to the set; or return what the form must say instead."""
+    staff = request.state.staff
+    shop_timezone = request.app.state.settings.shop_timezone
+    with transaction(request.app.state.pool) as conn:
+        found = read_invoice(conn, invoice_id)
+        if found is None:
+            raise HTTPException(404)
+        tire_set, refusal = locked_for_check_in(conn, tire_set_id, shop_timezone)
+        if refusal:
+            return refused(conn, staff.session_token, tire_set_id, refusal)
+        customer = store.read_customer(conn, tire_set.customer_id, shop_timezone.key)
+        context = (*found, tire_set, customer)
+        if tire_set.version != version:
+            reload = check_in_url(invoice_id, tire_set_id)
+            conflict = Conflict(tire_set.changed_by, tire_set.changed_at, reload)
+            return 409, (), *context, {"conflict": conflict}
+        today = store.shop_today(conn, shop_timezone.key)
+        values, errors = rules.check_tire_set(typed)
+        stay, stay_errors = rules.check_stay(
+            typed_stay, today, earliest=tire_set.last_checked_out_on
+        )
+        errors |= stay_errors
+        if errors:
+            summary = Message(values_need_fixing(len(errors), "the set can be saved"), "error")
+            return 422, (summary,), *context, {"errors": errors}
+        store.update_tire_set(conn, tire_set, values, None, by=staff.account_id)
+        store.check_in(conn, tire_set, stay, by=staff.account_id, invoice_id=invoice_id)
         account_store.set_flash(conn, staff.session_token, [checked_in_message(stay)])
     return RedirectResponse(set_url(tire_set_id), status_code=303)
